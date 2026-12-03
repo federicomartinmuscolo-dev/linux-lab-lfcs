@@ -4,7 +4,7 @@ Esta guía es para el día a día: cómo arrancar, cómo es una sesión de estud
 
 ## Antes de empezar
 
-- Tené la VM lista y el lab instalado (`aula mapa` muestra las 98 lecciones).
+- Tené la VM lista y el lab instalado (`aula mapa` muestra las 102 lecciones).
 - Trabajá con **dos terminales** abiertas en la VM (dos pestañas por SSH): en una leés la teoría y los resultados (`aula …`, `rogue …`), y en la otra resolvés (`cd ~/aula/sandbox` o `cd ~/rogue/sala`). Así no perdés el enunciado de vista.
 - Tené a mano un cuaderno, o usá la bitácora del lab (`aula bitacora`).
 
@@ -88,10 +88,11 @@ Los números de lección son los de `aula mapa`. Las duraciones son orientativas
 | **Acto III · identidad y permisos** | semanas 8–11 | 59–69: permisos, umask y grupos, bits especiales, ACL, cuentas | ídem |
 | **Acto IV · el sistema** | semanas 11–14 | 70–86: `/proc`, `/dev`, `findmnt`, procesos, systemd, paquetes, red, discos | ídem |
 | **Acto V · con root** | semanas 14–17 | 87–98: LXD, cuentas, dueños, sudoers, Docker y ssh, en el contenedor `lab` | ídem |
-| **Lo que falta del temario** | después | montar de verdad, LVM, swap, firewall, sshd, NFS, sysctl… (ver la sección "Cobertura de la LFCS" del README) | — |
+| **Acto VI · el servidor** | semanas 17–19 | 99–102: el servidor ssh (`sshd_config.d`, el puerto, quién entra) y el firewall (`ufw` y `nftables`), en `lab` | ídem |
+| **Lo que falta del temario** | después | montar de verdad, LVM, swap, NAT, NFS, sysctl… (ver la sección "Cobertura de la LFCS" del README) | — |
 | **Simulacros** | al final | tareas cronometradas como las del examen, sobre una VM limpia | resolver 3 simulacros seguidos con 75 % o más |
 
-Los actos 0 a IV son **sin root**: lo que en un servidor pide `sudo` (useradd, apt install, ip addr add, mount) lo escribís en un script y el lab lo revisa simulado; systemd lo practicás con tu instancia de usuario (`systemctl --user`). El Acto V es con root de verdad, adentro de un contenedor LXD que armás en la lección de LXD: cada lección y cada sala empiezan volviendo a su snapshot `limpio`, así que romper no cuesta nada.
+Los actos 0 a IV son **sin root**: lo que en un servidor pide `sudo` (useradd, apt install, ip addr add, mount) lo escribís en un script y el lab lo revisa simulado; systemd lo practicás con tu instancia de usuario (`systemctl --user`). Los actos V y VI son con root de verdad, adentro de un contenedor LXD que armás en la lección de LXD: cada lección y cada sala empiezan volviendo a su snapshot `limpio`, así que romper no cuesta nada.
 
 **Antes del Acto III** conviene tener instalados `acl` y `util-linux-extra` (vienen en la lista del README; si no, `aula empezar` te avisa qué falta).
 

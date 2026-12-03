@@ -33,7 +33,7 @@ Todas usan directorios temporales y no tocan el progreso real.
 | `bash pruebas/autojuego.sh [átomo] [semillas]` | cada átomo en sus 6 niveles: la sala nueva falla, la referencia pasa, el error típico (el "mutante") se detecta, y la pista 3 trae texto real de `man` |
 | `bash pruebas/e2e-aula.sh` · `bash pruebas/e2e.sh` · `bash pruebas/modos.sh` | los dos motores de punta a punta: una lección completa con el candado, una kata completa y los modos cazar e inverso |
 
-Las lecciones y los átomos del Acto V (LXD y Docker) solo se prueban en una VM con LXD, y usan contenedores propios (`lab-qa`, `lab-qa-aula`, `lab-qa-docker…`), nunca el `lab` de quien estudia. Probalos sobre una copia del repo en un directorio temporal. Una sala LXD tarda 20–40 segundos (restaura el contenedor): corré `autojuego.sh <átomo> 10` en segundo plano.
+Las lecciones y los átomos de los actos V y VI (LXD y Docker) solo se prueban en una VM con LXD, y usan contenedores propios (`lab-qa`, `lab-qa-aula`, `lab-qa-docker…`), nunca el `lab` de quien estudia. Probalos sobre una copia del repo en un directorio temporal. Una sala LXD tarda 20–40 segundos (restaura el contenedor): corré `autojuego.sh <átomo> 10` en segundo plano.
 
 Cada cambio en una lección se da por bueno con `progresion.sh <lección>` y `aula.sh <lección>` en cero; en un átomo, con `autojuego.sh <átomo> 10`.
 
@@ -121,7 +121,7 @@ La dificultad crece con `NIVEL`: el nivel 0 es la versión base, y las trampas (
 
 **Sin root (actos II½ a IV).** Lo que pide `sudo` se escribe en un script y se revisa con `simular SCRIPT CMD…`: corre el script con esos comandos (y `sudo`) reemplazados por grabadoras y sin `PATH`, y devuelve una línea por llamada (`cmd<TAB>arg1<TAB>…`). systemd se practica con `systemctl --user` (unidades `aula-*` y `rogue-*`). Los procesos de una sala se crean con `programa_practica NOMBRE MINUTOS [CUERPO]`, que los termina solos si pasa el tiempo o cambia la sala. Todo lo que se lance en segundo plano desde `generar` o una demo tiene que soltar la terminal y los pipes (`( … ) </dev/null >/dev/null 2>&1 &`, con `exec` adentro).
 
-**Con root (Acto V): el contenedor `lab`.** Los pasos se hacen adentro del contenedor LXD `$LAB`. `preparar` y `generar` empiezan con `lab_restaurar` (vuelve al snapshot `limpio` y espera a cloud-init) y arman el escenario con `en_lab "…"`; los verificadores leen el estado con `en_lab`. Las soluciones de referencia son lo que se tipea ADENTRO: `aula reset` y las pruebas las corren con `lxc exec`, con `</dev/null` (`lxc launch` lee una configuración de la entrada estándar si no es una terminal). En una lección LXD no hay pasos `uso`. Docker va en otro contenedor, `$DOCKER`, con `en_docker`. El almacenamiento de LXD tiene que ser btrfs (o zfs): con `dir`, cada snapshot copia el sistema entero.
+**Con root (actos V y VI): el contenedor `lab`.** Los pasos se hacen adentro del contenedor LXD `$LAB`. `preparar` y `generar` empiezan con `lab_restaurar` (vuelve al snapshot `limpio` y espera a cloud-init) y arman el escenario con `en_lab "…"`; los verificadores leen el estado con `en_lab`. Las soluciones de referencia son lo que se tipea ADENTRO: `aula reset` y las pruebas las corren con `lxc exec`, con `</dev/null` (`lxc launch` lee una configuración de la entrada estándar si no es una terminal). En una lección LXD no hay pasos `uso`. Docker va en otro contenedor, `$DOCKER`, con `en_docker`. El almacenamiento de LXD tiene que ser btrfs (o zfs): con `dir`, cada snapshot copia el sistema entero.
 
 ## Convenciones del código
 

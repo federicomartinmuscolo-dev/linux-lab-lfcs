@@ -396,3 +396,21 @@ less	-S	-	no corta las líneas largas (se mueve de costado)
 tail	+N	tail( +-[a-zA-Z]+)* +-n *\+[0-9]+	desde la línea N hasta el final
 uname	-r	-	la versión del kernel
 uname	-a	-	todo: kernel, máquina, versión
+sshd	-T	-	la configuración que aplica de verdad
+sshd	-t	-	revisar la configuración (sin aplicar)
+sshd	-C	-	con -T: la configuración para una conexión (user=,addr=)
+systemctl	reload	-	releer la configuración sin cortar
+systemctl	restart	-	parar y arrancar
+ufw	status	-	estado y reglas (verbose: con la política; numbered: con número)
+ufw	enable	-	encender (y que quede al arrancar)
+ufw	default	-	la política (deny incoming, allow outgoing)
+ufw	allow	-	permitir un puerto (o desde una IP: from … to any port)
+ufw	delete	-	borrar una regla (por número o escribiéndola)
+ufw	show	-	show added: las reglas guardadas, como comandos
+nft	list	-	mostrar (ruleset, tables, chain …)
+nft	add	-	agregar al final (table, chain, rule)
+nft	insert	-	agregar una regla al principio
+nft	delete	-	borrar (rule … handle N, table …)
+nft	-a	-	mostrar los handles
+nft	-c	-	revisar un archivo sin aplicarlo
+nft	-f	-	cargar reglas de un archivo

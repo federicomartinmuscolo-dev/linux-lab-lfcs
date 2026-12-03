@@ -102,3 +102,8 @@ docker
 docker-imagenes
 ssh
 ssh-config
+# Acto VI · el servidor (con root, en el contenedor lab)
+sshd
+sshd-acceso
+ufw
+nftables
