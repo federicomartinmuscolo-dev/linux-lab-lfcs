@@ -7,10 +7,10 @@ LECCION_DISCO=1
 LECCION_TITULO="Almacenamiento 2/3: la swap (una partición, un archivo, fstab y la prioridad)"
 LECCION_ATOMO=""
 LECCION_MINUTOS=25
-LECCION_COMANDOS="mkswap swapon swapoff free"
-LECCION_REQUIERE="lsblk sfdisk mkswap swapon"
+LECCION_COMANDOS="partprobe mkswap swapon swapoff free"
+LECCION_REQUIERE="lsblk sfdisk partprobe mkswap swapon"
 LECCION_INSTALAR="agregá un disco de práctica a la VM (README, sección 2.8) y elegilo con: aula disco /dev/sdX"
-LECCION_APRENDES='la swap: memoria de reserva en disco, para lo que no entra en la RAM; una partición de tipo swap: mkswap y swapon; un archivo de swap: fallocate, chmod 600, mkswap y swapon; en fstab: none swap sw,nofail (y pri= para el orden); swapon --show y free -h para mirarla'
+LECCION_APRENDES='la swap: memoria de reserva en disco, para lo que no entra en la RAM; una partición nueva en un disco en uso (sfdisk --no-reread --no-tell-kernel y partprobe), de tipo swap: mkswap y swapon; un archivo de swap: fallocate, chmod 600, mkswap y swapon; en fstab: none swap sw,nofail (y pri= para el orden); swapon --show y free -h para mirarla'
 
 # ── teoría ──────────────────────────────────────────────────────────────────
 
@@ -27,9 +27,18 @@ más lenta que la RAM: sirve de colchón (que un pico no tire un programa), no d
    free -h               la RAM y la swap: total, usada, libre
    swapon --show         las áreas de swap activas: nombre, tipo, tamaño, uso, PRIORIDAD
 
-Puede ser una PARTICIÓN o un ARCHIVO:
+Puede ser una PARTICIÓN o un ARCHIVO. Para la partición hay un problema nuevo: el disco de
+práctica está EN USO (la partición 1 está montada), y sfdisk no quiere reescribir la tabla
+de un disco en uso ("This disk is currently in use"). man sfdisk recomienda, para eso, dos
+opciones juntas, y después avisarle al kernel solo de lo nuevo:
 
-   partición       printf ',512M,S\n' | sudo sfdisk --append /dev/sdb   (S: tipo swap)
+   --no-reread           no revisar si el disco está en uso
+   --no-tell-kernel      no pedirle al kernel que relea la tabla entera (no puede: hay algo montado)
+   --append              agregar al final, sin tocar las particiones que ya están
+   sudo partprobe DISCO  que el kernel vea las particiones nuevas, sin tocar las que se usan
+
+   partición       printf ',512M,S\n' | sudo sfdisk --no-reread --no-tell-kernel --append /dev/sdb
+                   sudo partprobe /dev/sdb              (S: tipo swap; lsblk ya muestra sdb2)
                    sudo mkswap -L SWAP /dev/sdb2        la "formatea" como swap
                    sudo swapon /dev/sdb2                la activa
    archivo         sudo fallocate -l 256M /mnt/practica/datos/swapfile  reservar el lugar
@@ -90,7 +99,8 @@ teoria_3() {
 Machete:
 
   free -h · swapon --show · cat /proc/swaps
-  printf ',TAMAÑO,S\n' | sudo sfdisk --append DISCO · sudo mkswap -L ETIQ PART · sudo swapon PART
+  printf ',TAMAÑO,S\n' | sudo sfdisk --no-reread --no-tell-kernel --append DISCO
+  sudo partprobe DISCO · sudo mkswap -L ETIQ PART · sudo swapon PART
   sudo fallocate -l TAMAÑO ARCH && sudo chmod 600 ARCH && sudo mkswap ARCH && sudo swapon ARCH
   fstab:  UUID=… none swap sw,nofail 0 0   ·   ARCH none swap sw,pri=10,nofail 0 0
   sudo swapon -a · sudo swapoff ÁREA · sudo swapon -p N ÁREA
@@ -99,6 +109,7 @@ Dónde leerlo:
 
   man swapon   →  /-p, --priority   /-a, --all   /Files with holes   (los archivos de swap)
   man mkswap   →  /-L   ·   man fstab  →  /swap
+  man sfdisk   →  /--no-tell-kernel   /--append   ·   man partprobe
 EOF
 }
 
@@ -147,13 +158,13 @@ a lo que ya tenga tu VM, sin tocarlo."
 
 PASO_TXT[2]="Agregá al disco de práctica una partición 2 de 512 MiB, de tipo swap, y preparala como swap con
 la etiqueta SWAP (todavía sin activarla)."
-PASO_AYUDA[2]="sfdisk --append agrega sin tocar la partición 1; en la línea, el tipo S. Después, mkswap."
-PASO_AYUDA2[2]="printf ',512M,S\n' | sudo sfdisk --append /dev/sdb   y   sudo mkswap -L SWAP /dev/sdb2.
-lsblk -f /dev/sdb2 tiene que decir swap y SWAP."
-PASO_SOL[2]="printf ',512M,S\n' | sudo sfdisk -q --append \$DISCO && sudo mkswap -L SWAP \$DISCO2 >/dev/null"
+PASO_AYUDA[2]="El disco está en uso: sfdisk con las dos opciones para eso y --append (tipo S), partprobe y mkswap."
+PASO_AYUDA2[2]="printf ',512M,S\n' | sudo sfdisk --no-reread --no-tell-kernel --append /dev/sdb
+sudo partprobe /dev/sdb   y   sudo mkswap -L SWAP /dev/sdb2. lsblk -f /dev/sdb2: swap y SWAP."
+PASO_SOL[2]="printf ',512M,S\n' | sudo sfdisk -q --no-reread --no-tell-kernel --append \$DISCO && sudo partprobe \$DISCO && sudo mkswap -L SWAP \$DISCO2 >/dev/null"
 PASO_OK[2]="lsblk -f: la partición 2 dice swap y SWAP. La partición 1 y su montaje siguen igual:
 --append no toca lo que ya estaba. Sin --append, sfdisk escribía la tabla ENTERA de nuevo:
-adiós partición 1 (y lo que tenía)."
+adiós partición 1 (y lo que tenía). Sin partprobe, lsblk no mostraba sdb2 hasta reiniciar."
 verificar_2() {
     check_eq "la partición 2 mide 512 MiB" 536870912 "$(lsblk -bdno SIZE "$DISCO2" 2>/dev/null)"
     check_eq "es swap" swap "$(disco_info "$DISCO2" FSTYPE)"

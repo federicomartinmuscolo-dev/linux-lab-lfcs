@@ -466,8 +466,8 @@ disco_armar_datos() {
 # disco_armar_swap → el final de la parte 2 (sin el archivo): partición 2 (512 MiB, swap, SWAP),
 # activa y en fstab
 disco_armar_swap() {
-    printf ',512M,S\n' | sudo sfdisk -q --append "$DISCO" || return 1
-    sudo udevadm settle
+    printf ',512M,S\n' | sudo sfdisk -q --no-reread --no-tell-kernel --append "$DISCO" || return 1
+    sudo partprobe "$DISCO"; sudo udevadm settle
     sudo mkswap -L SWAP "$DISCO2" >/dev/null || return 1
     echo "UUID=$(sudo blkid -s UUID -o value "$DISCO2") none swap sw,nofail 0 0" | sudo tee -a /etc/fstab >/dev/null
     sudo systemctl daemon-reload

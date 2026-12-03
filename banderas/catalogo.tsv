@@ -439,5 +439,8 @@ lvextend	-L	-	el tamaño (o +TAMAÑO)
 lvcreate	-n	-	el nombre del volumen
 lvcreate	-L	-	el tamaño
 sfdisk	--append	-	agregar particiones sin borrar las que hay
+sfdisk	--no-reread	-	no revisar si el disco está en uso
+sfdisk	--no-tell-kernel	-	no pedirle al kernel que relea la tabla (con --no-reread, en un disco en uso)
+partprobe	-s	-	mostrar las particiones que ve
 findmnt	--verify	-	revisar fstab
 mount	-a	-	montar todo lo de fstab

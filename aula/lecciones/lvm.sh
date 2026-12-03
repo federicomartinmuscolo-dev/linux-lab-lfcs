@@ -34,7 +34,8 @@ LVM (Logical Volume Manager) pone una capa en el medio:
 
 Así está tu sistema (lsblk: sda3 es un PV, ubuntu-vg el grupo y ubuntu-lv el /).
 
-   printf ',1G,V\n' | sudo sfdisk --append /dev/sdb   una partición de tipo LVM (V)
+   printf ',1G,V\n' | sudo sfdisk --no-reread --no-tell-kernel --append /dev/sdb
+   sudo partprobe /dev/sdb         como en la swap (el disco está en uso); tipo LVM (V)
    sudo pvcreate /dev/sdb3                            entregarla a LVM
    sudo vgcreate practica /dev/sdb3                   un grupo con ese PV
    sudo lvcreate -n datos -L 500M practica            un volumen de 500 MiB
@@ -91,7 +92,8 @@ teoria_3() {
 
 Machete:
 
-  printf ',TAMAÑO,V\n' | sudo sfdisk --append DISCO
+  printf ',TAMAÑO,V\n' | sudo sfdisk --no-reread --no-tell-kernel --append DISCO
+  sudo partprobe DISCO
   sudo pvcreate PART · sudo vgcreate GRUPO PART… · sudo vgextend GRUPO PART
   sudo lvcreate -n NOMBRE -L TAMAÑO GRUPO · sudo lvextend -r -L TAMAÑO|+TAMAÑO /dev/GRUPO/NOMBRE
   sudo pvs · sudo vgs · sudo lvs · lsblk · df -h CARPETA
@@ -111,6 +113,8 @@ preparar() {
 
 _lv=/dev/practica/datos
 _tam() { lsblk -bdno SIZE "$1" 2>/dev/null; }
+# _bajo VOLUMEN → las particiones sobre las que está (sin root: lo que el kernel lista en slaves/)
+_bajo() { ls "/sys/class/block/$(basename "$(readlink -f "$1")")/slaves" 2>/dev/null | tr '\n' ' ' | sed 's/ $//'; }
 
 # ── demos ───────────────────────────────────────────────────────────────────
 
@@ -135,10 +139,10 @@ desde qué sector, cuántos, y en qué disco. LVM es una forma cómoda de escrib
 
 PASO_TXT[1]="Agregá dos particiones más al disco de práctica, la 3 y la 4, de 1 GiB cada una y de tipo LVM,
 y entregalas las dos a LVM (como PV)."
-PASO_AYUDA[1]="sfdisk --append con dos líneas (tipo V), y pvcreate con las dos particiones."
-PASO_AYUDA2[1]="printf ',1G,V\n,1G,V\n' | sudo sfdisk --append /dev/sdb   y   sudo pvcreate /dev/sdb3 /dev/sdb4.
-Comprobalo: sudo pvs (o lsblk -f: LVM2_member)."
-PASO_SOL[1]="printf ',1G,V\n,1G,V\n' | sudo sfdisk -q --append \$DISCO && sudo pvcreate -q \$DISCO3 \$DISCO4"
+PASO_AYUDA[1]="Como la swap: sfdisk para un disco en uso, con dos líneas (tipo V), partprobe, y pvcreate con las dos."
+PASO_AYUDA2[1]="printf ',1G,V\n,1G,V\n' | sudo sfdisk --no-reread --no-tell-kernel --append /dev/sdb
+sudo partprobe /dev/sdb   y   sudo pvcreate /dev/sdb3 /dev/sdb4. Comprobalo: sudo pvs."
+PASO_SOL[1]="printf ',1G,V\n,1G,V\n' | sudo sfdisk -q --no-reread --no-tell-kernel --append \$DISCO && sudo partprobe \$DISCO && sudo pvcreate -q \$DISCO3 \$DISCO4"
 PASO_OK[1]="sudo pvs lista dos PV nuevos, todavía sin grupo (la columna VG vacía). lsblk -f dice
 LVM2_member: pvcreate les escribió la cabecera de LVM. Las particiones 1 y 2 no se tocaron
 (--append); sin --append, sfdisk las habría borrado."
@@ -160,7 +164,7 @@ verificar_2() {
     [ -b "$_lv" ] || { fail "existe /dev/practica/datos" "el volumen" "no existe"; return; }
     pass "existe /dev/practica/datos"
     check_eq "mide 500 MiB" 524288000 "$(_tam "$_lv")"
-    check_eq "y está sobre la partición 3" "$(basename "$DISCO3")" "$(lsblk -no PKNAME "$_lv" 2>/dev/null | head -n1)"
+    check_eq "y está sobre la partición 3" "$(basename "$DISCO3")" "$(_bajo "$_lv")"
 }
 
 PASO_TXT[3]="Formateá el volumen con XFS, montalo en /mnt/practica/lvm y que quede en fstab (por su ruta

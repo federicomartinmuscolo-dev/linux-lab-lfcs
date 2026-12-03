@@ -152,8 +152,8 @@ PASO_AYUDA2[2]="printf 'label: gpt\n,1G\n' | sudo sfdisk /dev/sdb   (tu disco). 
 partición, sdb1, de 1G."
 PASO_SOL[2]="printf 'label: gpt\n,1G\n' | sudo sfdisk -q \$DISCO"
 PASO_OK[2]="lsblk muestra la partición 1, de 1 GiB, y el resto del disco libre (para las partes 2 y 3).
-sfdisk le avisó al kernel que la tabla cambió; si alguna vez lsblk no la muestra, sudo
-partprobe la vuelve a leer. Con el nombre de otro disco, este paso borraba otra cosa."
+sfdisk le avisó al kernel que la tabla cambió (el disco estaba libre; con un disco en uso
+cambia, en la lección siguiente). Con el nombre de otro disco, este paso borraba otra cosa."
 verificar_2() {
     check_eq "el disco tiene una partición" 1 "$(_partes)"
     check_eq "de 1 GiB" 1073741824 "$(lsblk -bdno SIZE "$DISCO1" 2>/dev/null)"

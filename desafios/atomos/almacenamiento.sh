@@ -6,9 +6,9 @@
 ATOMO_ID="almacenamiento"
 ATOMO_TITULO="almacenamiento: fstab, swap y LVM en un disco de verdad"
 ATOMO_ACTO="VII"
-ATOMO_COMANDOS="sfdisk mkfs.ext4 mkfs.xfs mount mkswap swapon pvcreate vgextend lvcreate lvextend"
+ATOMO_COMANDOS="sfdisk partprobe mkfs.ext4 mkfs.xfs mount mkswap swapon pvcreate vgextend lvcreate lvextend"
 ATOMO_TIEMPO_BASE=600
-ATOMO_REQUIERE="lsblk sfdisk mkswap pvcreate"
+ATOMO_REQUIERE="lsblk sfdisk partprobe mkswap pvcreate"
 ATOMO_INSTALAR="(agregá un disco de práctica a la VM y elegilo: aula disco /dev/sdX; README, sección 2.8)"
 ATOMO_DISCO=1
 
@@ -123,7 +123,8 @@ _resolver_impl() {
                       if [ "$roto" = montar ]; then echo "$DISCO1 $m $T_FS defaults,nofail 0 2" | sudo tee -a /etc/fstab
                       else echo "UUID=$(sudo blkid -s UUID -o value "$DISCO1") $m $T_FS defaults,nofail 0 2" | sudo tee -a /etc/fstab; fi
                       sudo systemctl daemon-reload; sudo mount "$m" ;;
-            swappart) printf ',512M,S\n' | sudo sfdisk -q --append "$DISCO"; sudo udevadm settle
+            swappart) printf ',512M,S\n' | sudo sfdisk -q --no-reread --no-tell-kernel --append "$DISCO"
+                      sudo partprobe "$DISCO"; sudo udevadm settle
                       sudo mkswap -q "$DISCO2"; sudo swapon "$DISCO2"
                       [ "$roto" = swappart ] || echo "UUID=$(sudo blkid -s UUID -o value "$DISCO2") none swap sw,nofail 0 0" | sudo tee -a /etc/fstab ;;
             swaparch) f=$PRACTICA/$T_CARPETA/archivo.swap
@@ -151,7 +152,8 @@ mutante() { _resolver_impl "${TAREAS[0]}"; }
 pista1() {
     echo "Antes de cualquier sfdisk, mkfs o pvcreate: lsblk, y leé dos veces el nombre del disco."
     tiene montar && echo "¿Por qué en fstab conviene el UUID y no /dev/…1? ¿Y qué pasa al arrancar si el disco no está?"
-    tiene swappart && echo "¿Cómo agregás una partición sin borrar la 1? ¿Qué va en DÓNDE y TIPO de fstab para una swap?"
+    tiene swappart && echo "¿Cómo agregás una partición sin borrar la 1, con el disco en uso? ¿Y cómo se entera el kernel?"
+    tiene swappart && echo "¿Qué va en DÓNDE y TIPO de fstab para una swap?"
     tiene swaparch && echo "¿Quién tiene que poder leer un archivo de swap? Pensá en lo que pasa por la memoria."
     tiene crecer && echo "¿El grupo tiene lugar libre? ¿Y qué opción de lvextend agranda también el sistema de archivos?"
     tiene nuevo && echo "Un volumen nuevo es como una partición: ¿qué tres cosas le hacen falta para quedar en uso al arrancar?"
@@ -161,6 +163,7 @@ pista1() {
 pista2() {
     echo "Dónde leer:"
     { tiene montar || tiene swappart || tiene swaparch || tiene nuevo; } && echo "  man fstab → /The fourth field   ·   man mount → /nofail   ·   lsblk -f"
+    tiene swappart && echo "  man sfdisk → /--no-tell-kernel   /--append   ·   man partprobe"
     { tiene swappart || tiene swaparch; } && echo "  man swapon → /Files with holes   /-a, --all   ·   man mkswap"
     { tiene crecer || tiene nuevo; } && echo "  man lvextend → /-r, --resizefs   ·   man vgextend   ·   sudo vgs (VFree)"
     return 0
@@ -168,8 +171,11 @@ pista2() {
 
 pista3() {
     { tiene montar || tiene swappart || tiene swaparch || tiene nuevo; } && { echo "Del manual (man mount):"; echo; man_extracto mount '^ +nofail' '^ +[a-z]' 4; }
+    { tiene montar || tiene swappart; } && { echo; echo "Del manual (man fstab):"; echo; man_extracto fstab '^ +LABEL=<label> or UUID=' '^ *$' 4; }
     tiene swaparch && { echo "Del manual (man swapon):"; echo; man_extracto swapon '^ +Files with holes|^NOTES' '^ +Swap over|^ENVIRONMENT' 10; }
-    { tiene crecer || tiene nuevo; } && { echo "Del manual (man lvextend):"; echo; man_opcion lvextend --resizefs 8; }
+    { tiene crecer || tiene nuevo; } && { echo "Del manual (man lvextend, en OPTIONS: -r|--resizefs):"; echo
+        # man_opcion no sirve acá: la primera aparición de -r|--resizefs es el resumen de uso
+        man_extracto lvextend '^ +Resize +the +fs +using' '^ *$' 6; }
     return 0
 }
 
@@ -183,7 +189,8 @@ solucion() {
                       echo "  sudo mkfs.$T_FS -L $T_ETIQ $DISCO1 && sudo mkdir -p $PRACTICA/$T_CARPETA"
                       echo "  echo \"UUID=\$(lsblk -no UUID $DISCO1) $PRACTICA/$T_CARPETA $T_FS defaults,nofail 0 2\" | sudo tee -a /etc/fstab"
                       echo "  sudo systemctl daemon-reload && sudo mount -a" ;;
-            swappart) echo "  printf ',512M,S\n' | sudo sfdisk --append $DISCO && sudo mkswap $DISCO2 && sudo swapon $DISCO2"
+            swappart) echo "  printf ',512M,S\n' | sudo sfdisk --no-reread --no-tell-kernel --append $DISCO   # el disco está en uso"
+                      echo "  sudo partprobe $DISCO && sudo mkswap $DISCO2 && sudo swapon $DISCO2"
                       echo "  echo \"UUID=\$(lsblk -no UUID $DISCO2) none swap sw,nofail 0 0\" | sudo tee -a /etc/fstab" ;;
             swaparch) echo "  sudo fallocate -l $T_SWAPA ARCH && sudo chmod 600 ARCH && sudo mkswap ARCH && sudo swapon ARCH"
                       echo "  echo 'ARCH none swap sw,nofail 0 0' | sudo tee -a /etc/fstab     (ARCH: $PRACTICA/$T_CARPETA/archivo.swap)" ;;
@@ -195,8 +202,9 @@ solucion() {
         esac
     done
     echo
-    echo "La trampa: UUID (no /dev/…1) y nofail en fstab; --append para no borrar la tabla; swap en archivo"
-    echo "con 600; lvextend sin -r agranda el volumen pero no el sistema de archivos."
+    echo "La trampa: UUID (no /dev/…1) y nofail en fstab; --append para no borrar la tabla (y con el disco"
+    echo "en uso, --no-reread --no-tell-kernel y después partprobe); swap en archivo con 600; lvextend"
+    echo "sin -r agranda el volumen pero no el sistema de archivos."
 }
 
 despues() {

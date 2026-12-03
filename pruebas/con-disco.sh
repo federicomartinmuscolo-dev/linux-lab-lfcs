@@ -7,7 +7,7 @@
 set -uo pipefail
 RAIZ=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 [ $# -gt 0 ] || { echo "uso: bash pruebas/con-disco.sh COMANDO…" >&2; exit 2; }
-sudo -v || exit 1
+sudo true || exit 1
 
 IMG=$(mktemp /tmp/disco-qa.XXXXXX)
 truncate -s 6G "$IMG"
