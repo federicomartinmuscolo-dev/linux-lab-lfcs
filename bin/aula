@@ -62,16 +62,25 @@ leccion_faltan() {
     local c out=""
     for c in $(leccion_meta "$1" LECCION_REQUIERE); do command -v "$c" >/dev/null 2>&1 || out+="$c "; done
     { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ] || [ "$(leccion_meta "$1" LECCION_NECESITA_LAB)" = 1 ]; } && out+="$(lab_falta) "
+    [ "$(leccion_meta "$1" LECCION_DISCO)" = 1 ] && out+="$(disco_falta) "
     out=${out% }; printf '%s' "${out% }"
 }
 es_lxd() { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ]; }
 # lugar_trabajo ID → dónde se hacen los pasos: el sandbox, o adentro del contenedor del lab
 lugar_trabajo() {
     if es_lxd "$1"; then printf 'lxc exec %s -- bash   (adentro del contenedor, como root)' "$LAB"
+    elif [ "$(leccion_meta "$1" LECCION_DISCO)" = 1 ]; then printf 'cd %s   (y sudo, sobre tu disco de práctica: %s)' "${SANDBOX/#$HOME/\~}" "${DISCO:-aula disco}"
     else printf 'cd %s' "${SANDBOX/#$HOME/\~}"; fi
 }
-# mostrar_sol SOL → la solución como la tipearía el operador: $LAB pasa a ser el nombre real
-mostrar_sol() { local s=$1; s=${s//\$LAB/$LAB}; s=${s//\$DOCKER/$DOCKER}; printf '%s\n' "$s"; }
+# mostrar_sol SOL → la solución como la tipearía el operador: $LAB pasa a ser el nombre real, y
+# $DISCO, $DISCO1…$DISCO4 y $PRACTICA, el disco de práctica y sus particiones
+mostrar_sol() {
+    local s=$1
+    s=${s//\$LAB/$LAB}; s=${s//\$DOCKER/$DOCKER}
+    s=${s//\$DISCO4/$DISCO4}; s=${s//\$DISCO3/$DISCO3}; s=${s//\$DISCO2/$DISCO2}; s=${s//\$DISCO1/$DISCO1}
+    s=${s//\$DISCO/$DISCO}; s=${s//\$PRACTICA/$PRACTICA}
+    printf '%s\n' "$s"
+}
 # _correr_sol SOL → corre una solución de referencia donde corresponde (en la subshell de la lección)
 # sin stdin: lxc launch (y otros) leen la entrada cuando no es una terminal
 _correr_sol() { if [ "${LECCION_LXD:-0}" = 1 ]; then lxc exec "$LAB" -- bash -c "$1" </dev/null; else eval "$1" </dev/null; fi; }
@@ -786,10 +795,48 @@ ${B}aula${N} — la dimensión de estudio: teoría, demos y práctica guiada en 
   aula bitacora ver [f] muestra la bitácora de hoy (o de esa fecha)
   aula pausa            apaga el registro de comandos hasta que vuelvas (la lección sigue abierta)
   aula historial        los comandos que tipeaste en esta lección
+  aula disco [/dev/X]   el disco de práctica del Acto VII (almacenamiento): verlo o elegirlo
 
 Sandbox: ${SANDBOX/#$HOME/\~} · progreso: $PROG
 Los desafíos (sin ayuda, al azar, con repaso espaciado) son el otro motor: rogue ayuda
 EOF
+}
+
+# disco [DISCO] → muestra el disco de práctica (Acto VII), o lo elige. Tiene que ser un disco
+# ENTERO, vacío (recién agregado), de 4 a 64 GB, y sin nada del sistema: las lecciones lo borran.
+cmd_disco() {
+    local d=${1:-} actual p hijos fs tam conf
+    actual=$(disco_elegido)
+    if [ -z "$d" ]; then
+        if [ -n "$actual" ]; then
+            echo "Tu disco de práctica: ${B}$actual${N}"
+            p=$(disco_problema "$actual"); [ -n "$p" ] && echo "${A}Ojo: $p${N}"
+        else
+            echo "Todavía no elegiste un disco de práctica (lo usan las lecciones del Acto VII)."
+        fi
+        echo
+        echo "Los discos de esta máquina (el de práctica es el que agregaste vacío, sin particiones):"
+        lsblk -dpo NAME,SIZE,TYPE,MODEL -e 7,11
+        echo
+        echo "${D}Para elegirlo: aula disco /dev/sdX   (las lecciones BORRAN todo lo que tenga; ver README, 2.8)${N}"
+        return 0
+    fi
+    [ "$d" = "$actual" ] && { echo "$d ya es tu disco de práctica."; return 0; }
+    p=$(disco_problema "$d"); [ -z "$p" ] || die "$p"
+    hijos=$(lsblk -nrpo NAME "$d" | grep -vxc -- "$d")
+    fs=$(lsblk -dno FSTYPE "$d")
+    { [ "$hijos" -gt 0 ] || [ -n "$fs" ]; } && die "$d no está vacío (tiene particiones o un sistema de archivos). El de práctica tiene que ser un disco nuevo, sin nada: agregá uno en VMware (README, sección 2.8)."
+    tam=$(lsblk -bdno SIZE "$d")
+    (( tam > 64 * 1024 ** 3 )) && die "$d mide más de 64 GB: ¿seguro que es el de práctica? Usá uno chico (10 GB)."
+    (( tam < 4 * 1024 ** 3 )) && die "$d mide menos de 4 GB: las lecciones necesitan al menos 4 (mejor 10)."
+    lsblk -po NAME,SIZE,TYPE,MODEL "$d"
+    echo
+    echo "${A}Las lecciones de almacenamiento van a BORRAR todo lo que haya en $d, una y otra vez.${N}"
+    printf 'Para confirmar, escribí otra vez el nombre del disco (%s): ' "$d"
+    read -r conf
+    [ "$conf" = "$d" ] || die "no coincide: no elegí nada"
+    mkdir -p "$ROGUE_HOME"; printf '%s\n' "$d" > "$ROGUE_HOME/disco"
+    echo "${V}Listo: $d es tu disco de práctica.${N} Lo usan las lecciones del Acto VII (aula mapa)."
 }
 
 main() {
@@ -814,6 +861,7 @@ main() {
         salir|abandonar|dejar) cmd_salir ;;
         bitacora|bitácora) cmd_bitacora "$@" ;;
         historial) cmd_historial "$@" ;;
+        disco) cmd_disco "$@" ;;
         tutor) cmd_tutor ;;
         ayuda|help|-h|--help) cmd_ayuda ;;
         *) die "comando desconocido: $cmd (probá: aula ayuda)" ;;

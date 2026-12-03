@@ -10,7 +10,7 @@ La regla de oro del lab: **un camino progresivo**. Quien estudia empieza de cero
 | :-- | :-- |
 | `bin/aula` | motor del Aula: mapa, empezar, teoria, demo, paso, check, responder, pista, ver, reset, cerrar, salir, bitacora, pausa, historial |
 | `bin/rogue` | motor de los Desafíos: kata, consigna, check, pista, rendirse, siguiente, abandonar, estado, banderas, historial, dm, y los modos cazar e inverso |
-| `motor/lib.sh` | azar determinístico y helpers de verificación (`pass`, `fail`, `check_eq`, `check_contenido`, `check_conjunto`, `check_numero`, `check_existe`, `check_falta`); comandos de root simulados (`simular`, `leer_opciones`, `conjunto_lista`); procesos de práctica (`programa_practica`, `vivos_aqui`, `esperar_listos`, `limpiar_practica`); el contenedor `lab` (`en_lab`, `lab_restaurar`, `lab_reiniciar`, `lab_ip`) |
+| `motor/lib.sh` | azar determinístico y helpers de verificación (`pass`, `fail`, `check_eq`, `check_contenido`, `check_conjunto`, `check_numero`, `check_existe`, `check_falta`); comandos de root simulados (`simular`, `leer_opciones`, `conjunto_lista`); procesos de práctica (`programa_practica`, `vivos_aqui`, `esperar_listos`, `limpiar_practica`); el contenedor `lab` (`en_lab`, `lab_restaurar`, `lab_reiniciar`, `lab_ip`); el disco de práctica (`disco_problema`, `disco_limpiar`, `disco_armar_datos`, `disco_armar_swap`, `disco_info`, `fstab_de`) |
 | `motor/hook.bash` | registra los comandos en `~/.rogue/historial.log`, solo con una kata o una lección en curso |
 | `aula/lecciones/<id>.sh` · `aula/orden.txt` | las lecciones y su orden |
 | `desafios/atomos/<id>.sh` · `desafios/atomos/orden.txt` | los átomos y el orden en que aparecen |
@@ -32,6 +32,7 @@ Todas usan directorios temporales y no tocan el progreso real.
 | `bash pruebas/aula.sh [lección]` | el contrato de cada lección (abajo); que la teoría, los demos y el cierre corran sin errores; que cada paso falle antes de su solución y pase después; y que el código de soluciones y demos no use comandos que todavía no se enseñaron |
 | `bash pruebas/autojuego.sh [átomo] [semillas]` | cada átomo en sus 6 niveles: la sala nueva falla, la referencia pasa, el error típico (el "mutante") se detecta, y la pista 3 trae texto real de `man` |
 | `bash pruebas/e2e-aula.sh` · `bash pruebas/e2e.sh` · `bash pruebas/modos.sh` | los dos motores de punta a punta: una lección completa con el candado, una kata completa y los modos cazar e inverso |
+| `bash pruebas/con-disco.sh COMANDO…` | corre una prueba del Acto VII con un disco de práctica de mentira (una imagen de 6 GB en /tmp, como loop): `bash pruebas/con-disco.sh bash pruebas/aula.sh montar` |
 
 Las lecciones y los átomos de los actos V y VI (LXD y Docker) solo se prueban en una VM con LXD, y usan contenedores propios (`lab-qa`, `lab-qa-aula`, `lab-qa-docker…`), nunca el `lab` de quien estudia. Probalos sobre una copia del repo en un directorio temporal. Una sala LXD tarda 20–40 segundos (restaura el contenedor): corré `autojuego.sh <átomo> 10` en segundo plano.
 
@@ -51,6 +52,7 @@ Cada cambio en una lección se da por bueno con `progresion.sh <lección>` y `au
 | `LECCION_ADELANTA` | comandos que el código usa antes de su lección, cuando es inevitable. Con un comentario arriba que diga dónde se explica, y explicados en el lugar (en la teoría o en el `DEMO_TXT`) |
 | `LECCION_REQUIERE` · `LECCION_INSTALAR` | programas que pueden faltar (`"setfacl getfacl"`) y cómo instalarlos (`"sudo apt install acl"`): `aula empezar` se niega con la indicación y las pruebas la omiten en esa máquina |
 | `LECCION_LXD=1` · `LECCION_NECESITA_LAB=1` | lecciones con root, adentro del contenedor `lab`, o que trabajan desde la VM pero necesitan `lab` (ssh) |
+| `LECCION_DISCO=1` | lecciones de almacenamiento: en la VM, con sudo, sobre el disco de práctica (`aula disco`) |
 
 ### Las piezas
 
@@ -122,6 +124,8 @@ La dificultad crece con `NIVEL`: el nivel 0 es la versión base, y las trampas (
 **Sin root (actos II½ a IV).** Lo que pide `sudo` se escribe en un script y se revisa con `simular SCRIPT CMD…`: corre el script con esos comandos (y `sudo`) reemplazados por grabadoras y sin `PATH`, y devuelve una línea por llamada (`cmd<TAB>arg1<TAB>…`). systemd se practica con `systemctl --user` (unidades `aula-*` y `rogue-*`). Los procesos de una sala se crean con `programa_practica NOMBRE MINUTOS [CUERPO]`, que los termina solos si pasa el tiempo o cambia la sala. Todo lo que se lance en segundo plano desde `generar` o una demo tiene que soltar la terminal y los pipes (`( … ) </dev/null >/dev/null 2>&1 &`, con `exec` adentro).
 
 **Con root (actos V y VI): el contenedor `lab`.** Los pasos se hacen adentro del contenedor LXD `$LAB`. `preparar` y `generar` empiezan con `lab_restaurar` (vuelve al snapshot `limpio` y espera a cloud-init) y arman el escenario con `en_lab "…"`; los verificadores leen el estado con `en_lab`. Las soluciones de referencia son lo que se tipea ADENTRO: `aula reset` y las pruebas las corren con `lxc exec`, con `</dev/null` (`lxc launch` lee una configuración de la entrada estándar si no es una terminal). En una lección LXD no hay pasos `uso`. Docker va en otro contenedor, `$DOCKER`, con `en_docker`. La IP de `lab` se pregunta adentro con `lab_ip` (`lxc list NOMBRE` filtra por prefijo y, después de un reinicio, puede mostrar otra). Para probar que algo dura, el verificador reinicia con `lab_reiniciar`, pero **solo cuando lo que tiene que durar ya está guardado**: un check que reinicia antes borra lo que quien estudia hizo en vivo. En un desafío que pide que todo dure, el verificador reinicia siempre, y la consigna lo avisa. El almacenamiento de LXD tiene que ser btrfs (o zfs): con `dir`, cada snapshot copia el sistema entero.
+
+**El disco de práctica (Acto VII).** `LECCION_DISCO=1` / `ATOMO_DISCO=1`: los pasos se hacen en la VM, con `sudo`, sobre el disco que se eligió con `aula disco` (en las pruebas, `LAB_DISCO`). `$DISCO` es el disco y `$DISCO1`…`$DISCO4` sus particiones (con `p` cuando el nombre termina en número: `nvme0n2p1`, `loop3p1`); en las soluciones se escriben así y `aula ver` los muestra con los nombres reales. `preparar` y `generar` empiezan con `disco_limpiar`, que antes pasa por `disco_problema` (nunca un disco con `/` o `/boot`, ni uno con algo montado fuera de `/mnt/practica`), y de `/etc/fstab` saca solo las líneas de ese disco o de `/mnt/practica` (con copia en `/etc/fstab.aula-respaldo`, y sin tocar nada si el resultado perdiera la línea de `/`). Todo lo que se monta va en `/mnt/practica`, y toda línea de `fstab` lleva `nofail`. Los verificadores no usan root: leen `lsblk` (`disco_info`, que espera a udev), `findmnt`, `swapon --show` y `/etc/fstab`.
 
 ## Convenciones del código
 
