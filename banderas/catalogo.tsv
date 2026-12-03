@@ -419,3 +419,14 @@ sysctl	-a	-	todos los parámetros
 sysctl	-n	-	solo el valor
 sysctl	--system	-	aplicar todos los archivos de sysctl.d
 sysctl	-p	-	aplicar un archivo
+timedatectl	set-timezone	-	cambiar la zona horaria
+timedatectl	list-timezones	-	las zonas disponibles
+timedatectl	show	-	propiedades sueltas (-p Timezone --value)
+chronyc	sources	-	a qué servidores le pregunta
+chronyc	tracking	-	la corrección y si está sincronizado
+ulimit	-a	-	todos los límites
+ulimit	-n	-	archivos abiertos
+ulimit	-u	-	procesos del usuario
+ulimit	-H	-	el límite duro
+ulimit	-S	-	el límite blando
+systemctl	edit	-	un agregado para una unidad

@@ -109,3 +109,5 @@ ufw
 nftables
 sysctl
 nat
+hora
+limites

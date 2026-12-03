@@ -4,7 +4,7 @@ Esta guía es para el día a día: cómo arrancar, cómo es una sesión de estud
 
 ## Antes de empezar
 
-- Tené la VM lista y el lab instalado (`aula mapa` muestra las 104 lecciones).
+- Tené la VM lista y el lab instalado (`aula mapa` muestra las 106 lecciones).
 - Trabajá con **dos terminales** abiertas en la VM (dos pestañas por SSH): en una leés la teoría y los resultados (`aula …`, `rogue …`), y en la otra resolvés (`cd ~/aula/sandbox` o `cd ~/rogue/sala`). Así no perdés el enunciado de vista.
 - Tené a mano un cuaderno, o usá la bitácora del lab (`aula bitacora`).
 
@@ -88,7 +88,7 @@ Los números de lección son los de `aula mapa`. Las duraciones son orientativas
 | **Acto III · identidad y permisos** | semanas 8–11 | 59–69: permisos, umask y grupos, bits especiales, ACL, cuentas | ídem |
 | **Acto IV · el sistema** | semanas 11–14 | 70–86: `/proc`, `/dev`, `findmnt`, procesos, systemd, paquetes, red, discos | ídem |
 | **Acto V · con root** | semanas 14–17 | 87–98: LXD, cuentas, dueños, sudoers, Docker y ssh, en el contenedor `lab` | ídem |
-| **Acto VI · el servidor** | semanas 17–19 | 99–104: el servidor ssh (`sshd_config.d`, el puerto, quién entra), el firewall (`ufw` y `nftables`), `sysctl` y el NAT, en `lab` | ídem |
+| **Acto VI · el servidor** | semanas 17–19 | 99–106: el servidor ssh (`sshd_config.d`, el puerto, quién entra), el firewall (`ufw` y `nftables`), `sysctl` y el NAT, la hora y los límites, en `lab` | ídem |
 | **Lo que falta del temario** | después | montar de verdad, LVM, swap, NFS, módulos del kernel… (ver la sección "Cobertura de la LFCS" del README) | — |
 | **Simulacros** | al final | tareas cronometradas como las del examen, sobre una VM limpia | resolver 3 simulacros seguidos con 75 % o más |
 
