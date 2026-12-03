@@ -1,0 +1,823 @@
+#!/usr/bin/env bash
+# aula — motor del Aula, la dimensión de ESTUDIO de linux-lab-lfcs.
+# Cada lección (aula/lecciones/<id>.sh) tiene teoría, demos que corren de verdad y pasos
+# guiados que se verifican en el momento, en un sandbox que podés romper (~/aula/sandbox).
+# Aprobar una lección desbloquea su átomo en los Desafíos (bin/rogue).
+# El progreso va en progreso/aula.json; solo lo escribe este motor.
+set -uo pipefail
+
+AULA_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+ROGUE_DATA=${ROGUE_DATA:-$AULA_ROOT/progreso}
+ROGUE_HOME=${ROGUE_HOME:-$HOME/.rogue}
+AULA_DIR=${AULA_DIR:-$HOME/aula}
+SANDBOX=$AULA_DIR/sandbox
+DEMO=$AULA_DIR/demo
+if [ -n "${ROGUE_TZ:-}" ]; then export TZ=$ROGUE_TZ; fi   # por defecto, la hora de tu sistema
+
+PROG=$ROGUE_DATA/aula.json
+ESTADO_ROGUE=$ROGUE_DATA/estado.json
+BITACORA=${AULA_BITACORA:-$AULA_ROOT/bitacora}
+LOG=$ROGUE_HOME/historial.log
+MARCA=$ROGUE_HOME/aula-activa
+LECCIONES=$AULA_ROOT/aula/lecciones
+
+# shellcheck source=../motor/lib.sh
+source "$AULA_ROOT/motor/lib.sh"
+
+if [ -t 1 ]; then
+    B=$'\e[1m'; D=$'\e[2m'; V=$'\e[32m'; A=$'\e[33m'; RJ=$'\e[31m'; C=$'\e[36m'; N=$'\e[0m'
+else
+    B=""; D=""; V=""; A=""; RJ=""; C=""; N=""
+fi
+
+die() { echo "aula: $*" >&2; exit 1; }
+
+# ── estado ──────────────────────────────────────────────────────────────────
+estado_init() {
+    command -v jq >/dev/null || die "falta jq (sudo apt install jq)"
+    mkdir -p "$ROGUE_DATA" "$ROGUE_HOME"
+    [ -s "$PROG" ] || echo '{"version":1,"lecciones":{},"actual":null}' > "$PROG"
+}
+jqr() { jq -r "$@" "$PROG"; }
+jqw() {
+    local tmp
+    tmp=$(mktemp) || die "no pude crear un temporal"
+    if jq "$@" "$PROG" > "$tmp"; then cat "$tmp" > "$PROG"; else rm -f "$tmp"; die "no pude actualizar $PROG"; fi
+    rm -f "$tmp"
+}
+hoy() { date +%F; }
+ahora() { date +%s; }
+
+lecciones_orden() { grep -v -E '^\s*(#|$)' "$AULA_ROOT/aula/orden.txt"; }
+leccion_archivo() {
+    local f="$LECCIONES/$1.sh"
+    [ -f "$f" ] || die "no existe la lección '$1' (mirá: aula mapa)"
+    printf '%s' "$f"
+}
+leccion_meta() { ( source "$(leccion_archivo "$1")"; eval "printf '%s' \"\${$2:-}\"" ); }
+# teoría por partes (lecciones v2): TEORIA_TIT[k] + función teoria_k. 0 = una sola función teoria
+teoria_partes() { ( source "$(leccion_archivo "$1")"; if declare -p TEORIA_TIT >/dev/null 2>&1; then echo "${#TEORIA_TIT[@]}"; else echo 0; fi ); }
+# leccion_faltan ID → los comandos de LECCION_REQUIERE que no están instalados (vacío si están todos)
+leccion_faltan() {
+    local c out=""
+    for c in $(leccion_meta "$1" LECCION_REQUIERE); do command -v "$c" >/dev/null 2>&1 || out+="$c "; done
+    { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ] || [ "$(leccion_meta "$1" LECCION_NECESITA_LAB)" = 1 ]; } && out+="$(lab_falta) "
+    out=${out% }; printf '%s' "${out% }"
+}
+es_lxd() { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ]; }
+# lugar_trabajo ID → dónde se hacen los pasos: el sandbox, o adentro del contenedor del lab
+lugar_trabajo() {
+    if es_lxd "$1"; then printf 'lxc exec %s -- bash   (adentro del contenedor, como root)' "$LAB"
+    else printf 'cd %s' "${SANDBOX/#$HOME/\~}"; fi
+}
+# mostrar_sol SOL → la solución como la tipearía el operador: $LAB pasa a ser el nombre real
+mostrar_sol() { local s=$1; s=${s//\$LAB/$LAB}; s=${s//\$DOCKER/$DOCKER}; printf '%s\n' "$s"; }
+# _correr_sol SOL → corre una solución de referencia donde corresponde (en la subshell de la lección)
+# sin stdin: lxc launch (y otros) leen la entrada cuando no es una terminal
+_correr_sol() { if [ "${LECCION_LXD:-0}" = 1 ]; then lxc exec "$LAB" -- bash -c "$1" </dev/null; else eval "$1" </dev/null; fi; }
+total_pasos() { ( source "$(leccion_archivo "$1")"; local k=(${!PASO_TXT[@]}); echo "${k[-1]}" ); }
+
+# en_leccion ID DIR FUNCIÓN… → corre funciones de la lección en una subshell, dentro de DIR
+en_leccion() {
+    local id=$1 dir=$2; shift 2
+    (
+        source "$(leccion_archivo "$id")"
+        cd "$dir" || exit 99
+        for fn in "$@"; do "$fn"; done
+    )
+}
+
+# usado REGEX [cualquier_rc] → ¿tipeaste un comando así desde que empezó la lección?
+# Lo pueden usar los verificadores de las lecciones (lee ~/.rogue/historial.log).
+usado() {
+    local rx=$1 cualquiera=${2:-0} t rc cwd cmd
+    [ -s "$LOG" ] || return 1
+    while IFS=$'\t' read -r t rc cwd cmd; do
+        [[ "$t" =~ ^[0-9]+$ ]] && (( t >= ${AULA_DESDE:-0} )) || continue
+        [ "$cualquiera" = 1 ] || [ "$rc" = 0 ] || continue
+        [[ "$cmd" =~ $rx ]] && return 0
+    done < "$LOG"
+    return 1
+}
+
+preparar_dir() {   # vacía y regenera un directorio de trabajo
+    local dir=$1 id=$2
+    case "$dir" in
+        "$HOME"/?*|/tmp/?*) ;;
+        *) die "por seguridad, el sandbox tiene que estar dentro de \$HOME o /tmp (es $dir)" ;;
+    esac
+    mkdir -p "$dir"
+    chmod -R u+rwX "$dir" 2>/dev/null
+    find "$dir" -mindepth 1 -delete 2>/dev/null || die "no pude vaciar $dir"
+    en_leccion "$id" "$dir" preparar || die "falló la preparación de la lección $id"
+}
+
+act() { jqr ".actual.$1"; }
+requiere_leccion() {
+    estado_init
+    [ "$(jqr '.actual != null')" = true ] || die "no hay una lección en curso. Mirá el mapa (aula mapa) o empezá: aula empezar"
+    : > "$MARCA"   # el registro de comandos queda encendido mientras estudiás
+}
+
+# ── presentación ────────────────────────────────────────────────────────────
+barra_pasos() {   # HECHOS TOTAL
+    local i s=""
+    for (( i = 1; i <= $2; i++ )); do (( i <= $1 )) && s+="■" || s+="□"; done
+    printf '%s' "$s"
+}
+
+mostrar_paso() {
+    local id paso total tipo
+    id=$(act leccion); paso=$(act paso); total=$(act total)
+    if (( paso > total )); then
+        echo "${V}${B}Hiciste todos los pasos de esta lección.${N} Cerrala con: ${C}aula cerrar${N}"
+        return
+    fi
+    tipo=$( (source "$(leccion_archivo "$id")"; printf '%s' "${PASO_TIPO[paso]:-estado}") )
+    echo "${B}${C}── Paso $paso/$total${N}  ${D}$(barra_pasos $(( paso - 1 )) "$total")${N}"
+    ( source "$(leccion_archivo "$id")"; printf '%s\n' "${PASO_TXT[paso]}" )
+    echo
+    case $tipo in
+        respuesta) echo "${D}Respondé con: aula responder <tu respuesta> · explicación: aula pista · la solución: aula ver${N}" ;;
+        *)         echo "${D}Cuando lo hayas hecho: aula check · explicación: aula pista · la solución: aula ver${N}" ;;
+    esac
+    echo "${D}Trabajás en: $(lugar_trabajo "$id")${N}"
+}
+
+cmd_mapa() {
+    estado_init
+    local id titulo minutos atomo est marca cur n=0
+    cur=$(jqr '.actual.leccion // ""')
+    echo "${B}El Aula · lecciones${N} ${D}(la última lección de cada serie desbloquea su desafío)${N}"
+    while read -r id; do
+        n=$(( n + 1 ))
+        if [ ! -f "$LECCIONES/$id.sh" ]; then
+            printf '  %s%2d. · %s  (en preparación)%s\n' "$D" "$n" "$id" "$N"
+            continue
+        fi
+        titulo=$(leccion_meta "$id" LECCION_TITULO)
+        minutos=$(leccion_meta "$id" LECCION_MINUTOS)
+        est=$(jqr --arg id "$id" '.lecciones[$id].estado // ""')
+        if [ "$id" = "$cur" ]; then marca="${A}▶ ${B}$titulo${N}  ${C}$id${N}  ${A}en curso: paso $(act paso)/$(act total)${N}"
+        elif [ "$est" = aprobada ]; then marca="${V}✔${N} $titulo  ${C}$id${N}  ${D}aprobada el $(jqr --arg id "$id" '.lecciones[$id].fecha')${N}"
+        else marca="○ $titulo  ${C}$id${N}  ${D}~${minutos} min${N}"
+        fi
+        local faltan; faltan=$(leccion_faltan "$id")
+        if [ -n "$faltan" ]; then marca+="  ${A}⚠ falta instalar: $faltan ($(leccion_meta "$id" LECCION_INSTALAR))${N}"
+        fi
+        printf '  %2d. %s\n' "$n" "$marca"
+    done < <(lecciones_orden)
+    echo
+    local sig; sig=$(siguiente_leccion)
+    if [ -n "$cur" ]; then echo "Seguí con: ${C}aula paso${N}"
+    elif [ -n "$sig" ]; then echo "La que sigue: ${C}aula empezar${N} ${D}($sig)${N}"
+    else echo "Aprobaste todas las lecciones disponibles."
+    fi
+    echo "${D}Para hacer o rehacer cualquiera: aula empezar <id o número>  (ej.: aula empezar enlaces · aula empezar 3)${N}"
+}
+
+# acepta el id o el número de la lección en el mapa
+resolver_leccion() {
+    local x=$1
+    if [[ $x =~ ^[0-9]+$ ]]; then
+        local id; id=$(lecciones_orden | sed -n "${x}p")
+        [ -n "$id" ] || die "no hay lección número $x (ver: aula mapa)"
+        printf '%s' "$id"
+    else
+        printf '%s' "$x"
+    fi
+}
+
+siguiente_leccion() {
+    local id
+    while read -r id; do
+        [ -f "$LECCIONES/$id.sh" ] || continue
+        [ "$(jqr --arg id "$id" '.lecciones[$id].estado // ""')" = aprobada ] && continue
+        printf '%s' "$id"; return
+    done < <(lecciones_orden)
+}
+
+# ── lección ─────────────────────────────────────────────────────────────────
+cmd_empezar() {
+    estado_init
+    local id=${1:-}
+    if [ -z "$id" ]; then id=$(siguiente_leccion); else id=$(resolver_leccion "$id") || exit 1; fi
+    [ -n "$id" ] || die "no quedan lecciones sin aprobar. Para repasar una: aula empezar <id o número> (ver: aula mapa)"
+    leccion_archivo "$id" >/dev/null
+    local faltan; faltan=$(leccion_faltan "$id")
+    [ -z "$faltan" ] || die "esta lección necesita '$faltan', que no está instalado. Instalalo con: $(leccion_meta "$id" LECCION_INSTALAR)"
+    local cur; cur=$(jqr '.actual.leccion // ""')
+    [ -n "$cur" ] && [ "$cur" != "$id" ] && echo "${A}Dejás la lección $cur en el paso $(act paso) (podés volver con: aula empezar $cur).${N}"
+    local total; total=$(total_pasos "$id")
+    jqw --arg id "$id" --argjson t "$(ahora)" --argjson n "$total" \
+        '.actual = {leccion:$id, paso:1, total:$n, inicio:$t, inicio_paso:$t, checks:0, pistas:[], vistos:[], teoria:0}'
+    preparar_dir "$SANDBOX" "$id"
+    : > "$MARCA"
+    echo "${B}${C}══ Lección: $(leccion_meta "$id" LECCION_TITULO)${N}"
+    local atomo aprendes; atomo=$(leccion_meta "$id" LECCION_ATOMO); aprendes=$(leccion_meta "$id" LECCION_APRENDES)
+    if [ -n "$atomo" ]; then atomo="desbloquea el desafío: $atomo"
+    else atomo="es parte de una serie: el desafío se desbloquea con la última"; fi
+    echo "${D}~$(leccion_meta "$id" LECCION_MINUTOS) min · comandos: $(leccion_meta "$id" LECCION_COMANDOS) · $atomo${N}"
+    # las cápsulas (v4) dicen de entrada qué es lo nuevo: pocas cosas, para fijarlas de a una
+    [ -n "$aprendes" ] && echo "${B}Lo nuevo de esta lección:${N} ${aprendes//;/ ·}"
+    echo
+    if [ "$(teoria_partes "$id")" -gt 0 ]; then
+        # lección v2: la teoría se lee por partes; el paso 1 aparece al terminarla
+        indice_teoria "$id"
+        echo
+        cmd_teoria 1
+        return
+    fi
+    cmd_teoria --sin-titulo
+    echo
+    listar_demos
+    echo
+    echo "${B}Cuando termines de leer y mirar los demos, abrí tu terminal:${N}  $(lugar_trabajo "$id")"
+    echo
+    mostrar_paso
+}
+
+indice_teoria() {
+    local id=$1 leida; leida=$(jqr '.actual.teoria // 0')
+    echo "${B}La teoría tiene $(teoria_partes "$id") partes${N} ${D}(leelas en orden: cada una se apoya en la anterior)${N}"
+    ( source "$(leccion_archivo "$id")"
+      for k in "${!TEORIA_TIT[@]}"; do
+          if (( k <= leida )); then printf '  %s✔ %d. %s%s\n' "$D" "$k" "${TEORIA_TIT[k]}" "$N"
+          else printf '  ○ %d. %s\n' "$k" "${TEORIA_TIT[k]}"; fi
+      done )
+}
+
+# teoria [k|todo|indice] → en las lecciones v2, sin número muestra la próxima parte sin leer
+cmd_teoria() {
+    requiere_leccion
+    local id arg=${1:-} n k; id=$(act leccion)
+    n=$(teoria_partes "$id")
+    if [ "$n" = 0 ]; then
+        [ "$arg" = --sin-titulo ] || echo "${B}${C}══ Teoría: $(leccion_meta "$id" LECCION_TITULO)${N}"
+        en_leccion "$id" "$SANDBOX" teoria
+        return
+    fi
+    case $arg in
+        ""|--sin-titulo|siguiente)
+            k=$(( $(jqr '.actual.teoria // 0') + 1 ))
+            if (( k > n )); then
+                indice_teoria "$id"; echo
+                echo "${D}Ya leíste toda la teoría. Para releer una parte: aula teoria <n> · todo junto: aula teoria todo${N}"
+                return
+            fi ;;
+        todo|toda)
+            for (( k = 1; k <= n; k++ )); do mostrar_parte "$id" "$k" "$n"; echo; done
+            jqw --argjson k "$n" '.actual.teoria = $k'
+            pie_teoria "$id" "$n" "$n"
+            return ;;
+        indice|índice|partes)
+            indice_teoria "$id"; return ;;
+        *)
+            [[ $arg =~ ^[0-9]+$ ]] && (( arg >= 1 && arg <= n )) || die "la teoría tiene las partes 1 a $n (o: aula teoria todo · aula teoria indice)"
+            k=$arg ;;
+    esac
+    mostrar_parte "$id" "$k" "$n"
+    jqw --argjson k "$k" '.actual.teoria = ([(.actual.teoria // 0), $k] | max)'
+    pie_teoria "$id" "$k" "$n"
+}
+
+mostrar_parte() {   # ID K N
+    ( source "$(leccion_archivo "$1")"
+      echo "${B}${C}══ Teoría $2/$3 · ${TEORIA_TIT[$2]}${N}"
+      echo
+      cd "$SANDBOX" || exit 99
+      "teoria_$2" )
+}
+
+pie_teoria() {   # ID K N
+    local id=$1 k=$2 n=$3
+    echo
+    if (( k < n )); then
+        local tit; tit=$( (source "$(leccion_archivo "$id")"; printf '%s' "${TEORIA_TIT[k+1]}") )
+        echo "${D}Sigue: ${N}${C}aula teoria${N}${D} → parte $(( k + 1 ))/$n: $tit · índice: aula teoria indice${N}"
+    elif [ "$(jqr '.actual.paso')" = 1 ] && [ "$(jqr '.actual.checks')" = 0 ]; then
+        echo "${V}${B}Terminaste la teoría.${N} Antes de practicar, mirá los demos: ahí lo ves funcionar de verdad."
+        echo
+        listar_demos
+        echo
+        echo "${B}Después abrí tu terminal:${N}  $(lugar_trabajo "$(jqr .actual.leccion)")"
+        echo
+        mostrar_paso
+    else
+        echo "${D}Era la última parte. Seguí con tu paso: aula paso${N}"
+    fi
+}
+
+listar_demos() {
+    local id; id=$(act leccion)
+    echo "${B}Demos${N} ${D}(corren de verdad en ${DEMO/#$HOME/\~}, una copia aparte: tu sandbox no se toca)${N}"
+    ( source "$(leccion_archivo "$id")"
+      for k in "${!DEMO_TIT[@]}"; do printf '  aula demo %d   %s\n' "$k" "${DEMO_TIT[k]}"; done )
+}
+
+cmd_demo() {
+    requiere_leccion
+    local id n=${1:-}; id=$(act leccion)
+    [ -z "$n" ] && { listar_demos; return; }
+    local hay; hay=$( (source "$(leccion_archivo "$id")"; [ -n "${DEMO_CMD[n]:-}" ] && echo si) )
+    [ "$hay" = si ] || die "no existe el demo $n (mirá: aula demo)"
+    preparar_dir "$DEMO" "$id"
+    (
+        source "$(leccion_archivo "$id")"
+        cd "$DEMO" || exit 99
+        echo "${B}${C}── Demo $n · ${DEMO_TIT[n]}${N}"
+        local linea
+        if [ "${DEMO_UNO[n]:-0}" = 1 ]; then
+            # un solo comando de varias líneas (here-doc): se muestra y se corre entero
+            mostrar_sol "${DEMO_CMD[n]}" | sed "s/^/${B}\$ /; s/\$/${N}/"
+            bash -c "${DEMO_CMD[n]}" 2>&1 | head -n 40
+        else
+            while IFS= read -r linea; do
+                [ -z "$linea" ] && continue
+                echo "${B}\$ $(mostrar_sol "$linea")${N}"
+                bash -c "$linea" 2>&1 | head -n 40
+            done <<< "${DEMO_CMD[n]}"
+        fi
+        echo
+        printf '%s\n' "${DEMO_TXT[n]}"
+    )
+}
+
+cmd_paso() { requiere_leccion; mostrar_paso; }
+
+# evaluar_paso [respuesta] → corre el verificador del paso actual; imprime [PASS]/[FAIL] y [RESUMEN]
+evaluar_paso() {
+    local id paso resp=${1:-}
+    id=$(act leccion); paso=$(act paso)
+    local desde; desde=$(act inicio)
+    (
+        source "$(leccion_archivo "$id")"
+        cd "$SANDBOX" || exit 99
+        AULA_DESDE=$desde RESPUESTA=$resp
+        _evaluar "$paso"
+    )
+}
+# _evaluar N → corre dentro de la subshell de la lección, en el sandbox
+_evaluar() {
+    local paso=$1 tipo=${PASO_TIPO[$1]:-estado}
+    _PASS=0; _FAIL=0
+    case $tipo in
+        estado)
+            "verificar_$paso" ;;
+        uso)
+            if [ ! -s "$LOG" ]; then
+                fail "veo los comandos que tipeás" "tu historial en ~/.rogue/historial.log" "vacío: ¿corriste install.sh y abriste una terminal nueva?"
+            elif usado "${PASO_USO[paso]}" "${PASO_RC_LIBRE[paso]:-0}"; then
+                pass "tipeaste el comando que pide el paso"
+            else
+                fail "tipeaste el comando que pide el paso" "un comando que haga lo que pide el enunciado$([ "${PASO_RC_LIBRE[paso]:-0}" = 1 ] || echo ", sin error")" "ninguno desde que empezaste la lección"
+            fi ;;
+        respuesta)
+            local esp alt ok=0 r
+            r=$(_norm "$RESPUESTA")
+            IFS='|' read -r -a alt <<< "${PASO_RESP[paso]}"
+            for esp in "${alt[@]}"; do
+                [[ "$esp" == @* ]] && esp=$(eval "${esp#@}" 2>/dev/null)
+                [ "$r" = "$(_norm "$esp")" ] && ok=1
+            done
+            if [ "$ok" = 1 ]; then pass "respuesta correcta"
+            else fail "respuesta" "otra respuesta" "${RESPUESTA:-<vacía>}"; fi ;;
+    esac
+    echo "[RESUMEN] pass=$_PASS fail=$_FAIL"
+}
+# normaliza respuestas: minúsculas, sin espacios de más, sin comillas, sin ./ inicial ni / final
+_norm() {
+    local s
+    s=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | sed -e 's/^[[:space:]"'"'"']*//' -e 's/[[:space:]"'"'"']*$//' -e 's/[[:space:]][[:space:]]*/ /g' -e 's#^\./##' -e 's#/$##')
+    printf '%s' "$s"
+}
+
+paso_aprobado() {   # muestra el "qué pasó" y avanza
+    local id paso
+    id=$(act leccion); paso=$(act paso)
+    echo
+    echo "${V}${B}✔ Paso $paso superado.${N}"
+    ( source "$(leccion_archivo "$id")"; [ -n "${PASO_OK[paso]:-}" ] && printf '%s\n' "${PASO_OK[paso]}" )
+    jqw --argjson t "$(ahora)" '.actual.paso += 1 | .actual.inicio_paso = $t | .actual.checks = 0'
+    echo
+    mostrar_paso
+}
+
+imprimir_resultado() {
+    echo "$1" | grep -v '^\[RESUMEN\]' | sed -e "s/^\[PASS\]/${V}[PASS]${N}/" -e "s/^\[FAIL\]/${RJ}[FAIL]${N}/"
+}
+fallas_de() { sed -n 's/^\[RESUMEN\] pass=[0-9]* fail=\([0-9]*\)$/\1/p' <<< "$1"; }
+
+cmd_check() {
+    requiere_leccion
+    local id paso total tipo out f
+    id=$(act leccion); paso=$(act paso); total=$(act total)
+    (( paso > total )) && { mostrar_paso; return; }
+    tipo=$( (source "$(leccion_archivo "$id")"; printf '%s' "${PASO_TIPO[paso]:-estado}") )
+    [ "$tipo" = respuesta ] && die "este paso se responde con: aula responder <tu respuesta>"
+    out=$(evaluar_paso 2>&1)
+    imprimir_resultado "$out"
+    f=$(fallas_de "$out")
+    [ -n "$f" ] || { echo "${RJ}El verificador terminó con error.${N}"; return 2; }
+    jqw '.actual.checks += 1'
+    if [ "$f" -gt 0 ]; then
+        echo
+        echo "${A}Todavía no.${N} ${D}Mirá el esperado/encontrado. Si no sale: aula pista (explica) · aula ver (la solución)${N}"
+        return 1
+    fi
+    paso_aprobado
+}
+
+cmd_responder() {
+    requiere_leccion
+    local id paso total tipo out f
+    id=$(act leccion); paso=$(act paso); total=$(act total)
+    (( paso > total )) && { mostrar_paso; return; }
+    tipo=$( (source "$(leccion_archivo "$id")"; printf '%s' "${PASO_TIPO[paso]:-estado}") )
+    [ "$tipo" = respuesta ] || die "este paso no es una pregunta: hacelo en el sandbox y corré aula check"
+    (( $# )) || die "uso: aula responder <tu respuesta>"
+    out=$(evaluar_paso "$*" 2>&1)
+    f=$(fallas_de "$out")
+    jqw '.actual.checks += 1'
+    if [ "${f:-1}" -gt 0 ]; then
+        echo "${A}No es esa.${N} ${D}Probá averiguarlo con un comando en el sandbox. Si no sale: aula pista · aula ver${N}"
+        return 1
+    fi
+    echo "${V}[PASS]${N} respuesta correcta"
+    paso_aprobado
+}
+
+# pista [1|2] → nivel 1: la explicación del paso; nivel 2 (PASO_AYUDA2, lecciones v2): cómo
+# funciona por dentro. Sin número, la primera vez da el 1 y las siguientes el 2.
+cmd_pista() {
+    requiere_leccion
+    local id paso nivel=${1:-} ya hay2; id=$(act leccion); paso=$(act paso)
+    (( paso > $(act total) )) && { mostrar_paso; return; }
+    ya=$(jqr --argjson p "$paso" '.actual.pistas | index($p) != null')
+    hay2=$( (source "$(leccion_archivo "$id")"; [ -n "${PASO_AYUDA2[paso]:-}" ] && echo si) )
+    if [ -z "$nivel" ]; then
+        if [ "$ya" = true ] && [ "$hay2" = si ]; then nivel=2; else nivel=1; fi
+    fi
+    [ "$nivel" = 1 ] || [ "$nivel" = 2 ] || die "uso: aula pista [1|2]"
+    [ "$nivel" = 2 ] && [ "$hay2" != si ] && nivel=1
+    jqw --argjson p "$paso" '.actual.pistas |= (. + [$p] | unique)'
+    if [ "$nivel" = 1 ]; then
+        echo "${B}Explicación del paso $paso${N}"
+        ( source "$(leccion_archivo "$id")"; printf '%s\n' "${PASO_AYUDA[paso]}" )
+        echo
+        if [ "$hay2" = si ]; then
+            echo "${D}¿Todavía no te cierra? ${N}${C}aula pista${N}${D} otra vez: cómo funciona por dentro. Si igual no sale: aula ver${N}"
+        else
+            echo "${D}En el Aula las pistas no te restan nada: son para entender. Si igual no sale: aula ver${N}"
+        fi
+    else
+        echo "${B}Por dentro · paso $paso${N}"
+        ( source "$(leccion_archivo "$id")"; printf '%s\n' "${PASO_AYUDA2[paso]}" )
+        echo
+        echo "${D}Las pistas no te restan nada. Si igual no sale: aula ver (y después la tipeás vos)${N}"
+    fi
+}
+
+cmd_ver() {
+    requiere_leccion
+    local id paso; id=$(act leccion); paso=$(act paso)
+    (( paso > $(act total) )) && { mostrar_paso; return; }
+    jqw --argjson p "$paso" '.actual.vistos |= (. + [$p] | unique)'
+    echo "${B}Una solución del paso $paso${N}"
+    ( source "$(leccion_archivo "$id")"; mostrar_sol "${PASO_SOL[paso]}" | sed 's/^/  $ /' )
+    echo
+    echo "${A}Ahora tipeala vos en el sandbox${N} (no la copies y pegues: escribirla con las manos es lo que la fija), y después aula check."
+}
+
+# reset → regenera el sandbox y vuelve a aplicar las soluciones de los pasos ya hechos
+cmd_reset() {
+    requiere_leccion
+    local id paso; id=$(act leccion); paso=$(act paso)
+    preparar_dir "$SANDBOX" "$id"
+    ( source "$(leccion_archivo "$id")"
+      cd "$SANDBOX" || exit 99
+      for (( k = 1; k < paso; k++ )); do ( _correr_sol "${PASO_SOL[k]}" ) >/dev/null 2>&1; done )
+    echo "${V}Sandbox regenerado${N} ${D}(con los pasos 1 a $(( paso - 1 )) ya aplicados)${N}"
+    echo
+    mostrar_paso
+}
+
+cmd_cerrar() {
+    requiere_leccion
+    local id paso total
+    id=$(act leccion); paso=$(act paso); total=$(act total)
+    (( paso > total )) || die "te faltan pasos: vas por el $paso de $total (aula paso). Para salir sin aprobarla: aula salir"
+    local atomo; atomo=$(leccion_meta "$id" LECCION_ATOMO)
+    jqw --arg id "$id" --arg h "$(hoy)" --arg a "$atomo" --argjson t "$(ahora)" '
+        .actual as $act
+        | .lecciones[$id] = ((.lecciones[$id] // {veces:0})
+            | .estado = "aprobada" | .fecha = $h | .desbloquea = $a
+            | .veces += 1 | .pasos = $act.total
+            | .pistas = ($act.pistas | length) | .vistos = ($act.vistos | length)
+            | .con_pista = $act.pistas | .con_solucion = $act.vistos
+            | .minutos = ((($t - $act.inicio) / 60) | floor))
+        | .actual = null'
+    rm -f "$MARCA"
+    echo "${V}${B}🎓 Lección aprobada: $(leccion_meta "$id" LECCION_TITULO)${N}"
+    jqr --arg id "$id" '.lecciones[$id] | "   \(.pasos) pasos en \(.minutos) min · explicaciones pedidas: \(.pistas) · soluciones vistas: \(.vistos)"'
+    echo
+    echo "${B}Para cerrar de verdad, respondé con tus palabras (en voz alta o en la bitácora):${N}"
+    en_leccion "$id" "$SANDBOX" cierre
+    echo
+    if [ -n "$atomo" ]; then
+        echo "${C}Desbloqueaste el desafío '$atomo'.${N} Va a aparecer en tu próxima kata (rogue kata), sin ayuda y al azar."
+    fi
+}
+
+cmd_pausa() {
+    estado_init
+    rm -f "$MARCA"
+    echo "Registro de comandos en pausa. Tu lección queda donde estaba: retomá con aula paso."
+}
+
+# bitacora [ver] [AAAA-MM-DD] → crea la bitácora del día desde la plantilla, con PREGUNTAS
+# sobre lo que hiciste hoy (nunca respuestas), y la abre en el editor. "ver" la imprime.
+# Las preguntas salen de TU día, como mucho 5: primero las salas donde te trabaste (con
+# los comandos que te fallaron ahí), después los pasos del Aula donde pediste ayuda, y
+# siempre una para explicar algo que te salió bien.
+
+_bit_cmds_fallidos() {   # INICIO FIN → hasta 4 comandos distintos de la sala que dieron error
+                         # (si hubo más, los 2 primeros intentos y los 2 últimos)
+    [ -s "$LOG" ] || return 0
+    awk -F'\t' -v a="$1" -v b="$2" '$1 >= a && $1 <= b && $2 != 0 && $2 != 130 && $3 ~ /rogue\/sala/ {
+            c = $4; sub(/[ \t]+$/, "", c); split(c, w, " ")
+            if (w[1] ~ /^(rogue|aula|cd|ls|cat|clear)$/ || (c in visto)) next
+            visto[c] = 1; l[++n] = c }
+        END { for (i = 1; i <= n; i++) if (n <= 4 || i <= 2 || i > n - 2) print l[i] }' "$LOG"
+}
+
+_bit_pregunta_atomo() {  # ID COMANDOS → la pregunta del átomo más ligada a lo que tipeaste
+    ( set +u; source "$AULA_ROOT/desafios/atomos/$1.sh"; preguntas ) 2>/dev/null | awk -v cmds="$2" '
+        BEGIN { n = split(cmds, t, /[ \t\n|]+/) }
+        NF { s = 0; for (i = 1; i <= n; i++) if (length(t[i]) >= 2 && index($0, t[i])) s++
+             if (elegida == "" || s > mejor) { mejor = s; elegida = $0 } }
+        END { print elegida }'
+}
+
+_bit_top_comandos() {    # DESDE → los comandos que más usaste ese día
+    [ -s "$LOG" ] || return 0
+    awk -F'\t' -v d="$1" '$1 >= d && $1 < d + 86400 && $4 != "" { split($4, a, " ")
+            if (a[1] !~ /^(aula|rogue|cd|ls|cat|clear)$/) c[a[1]]++ }
+        END { for (k in c) print c[k], k }' "$LOG" | sort -rn | head -n 6 | awk '{printf "%s%s (%s)", (NR>1?", ":""), $2, $1}'
+}
+
+preguntas_del_dia() {   # FECHA → el bloque de preguntas, en markdown
+    local f=$1 desde id t res pista checks ini seg cmds q lin p que tipo k enun n=0
+    local -a pri=() txt=()
+    desde=$(date -d "$f 00:00" +%s 2>/dev/null) || desde=0
+
+    # 1) las salas de la kata donde te trabaste: rendiciones, pistas, más de un check
+    if [ -s "$ESTADO_ROGUE" ]; then
+        # salas viejas sin hora de inicio: si te rendiste, tu "rogue rendirse" marca el final
+        local -a rend=(); local r=0
+        [ -s "$LOG" ] && mapfile -t rend < <(awk -F'\t' -v d="$desde" '$1 >= d && $1 < d + 86400 && $4 ~ /^rogue +rendirse/ { print $1 }' "$LOG")
+        while IFS=$'\t' read -r id res pista checks ini seg; do
+            if [ "$res" = rendido ] && ! [[ $ini =~ ^[0-9]+$ ]] && [ -n "${rend[r]:-}" ]; then
+                ini=$(( rend[r] - seg )); r=$(( r + 1 ))
+            fi
+            [ -n "$id" ] || continue
+            t=$( (set +u; source "$AULA_ROOT/desafios/atomos/$id.sh"; printf '%s' "${ATOMO_TITULO:-$id}") 2>/dev/null )
+            case $res in
+                rendido) p=1; que="te rendiste" ;;
+                pista*)  p=$(( 5 - ${res#pista} )); que="pediste la pista ${res#pista}" ;;
+                *)       p=7; que="necesitaste $checks checks" ;;
+            esac
+            cmds=""
+            [[ $ini =~ ^[0-9]+$ ]] && cmds=$(_bit_cmds_fallidos "$ini" $(( ini + seg + 60 )))
+            lin="**Desafío · ${t:-$id}**: hoy $que."
+            if [ -n "$cmds" ]; then
+                lin+=$'\n'"Estos comandos tuyos fallaron en esa sala:"$'\n'"$(sed 's/^/    /' <<< "$cmds")"
+                lin+=$'\n'"¿Por qué falló cada uno? ¿Qué concepto te faltaba?"
+            else
+                lin+=$'\n'"¿Qué concepto te faltaba? Explicalo como si se lo contaras a otro, y escribí cómo la resolverías hoy."
+            fi
+            q=$(_bit_pregunta_atomo "$id" "$cmds")
+            [ -n "$q" ] && lin+=$'\n'"Y la pregunta del desafío: $q"
+            pri[n]=$p; txt[n]=$lin; n=$(( n + 1 ))
+        done < <(jq -r --arg f "$f" '[.katas[]?.resultados[]?, (.kata.resultados // [])[]?]
+                 | unique_by([.atomo, .fecha, .segundos, .resultado])
+                 | .[] | select(.fecha == $f and (.resultado == "rendido" or (.resultado | startswith("pista")) or (.checks // 1) > 1))
+                 | [.atomo, .resultado, (.pista // 0), (.checks // 1), (.inicio // "-"), .segundos] | @tsv' "$ESTADO_ROGUE" 2>/dev/null)
+    fi
+
+    # 2) los pasos del Aula donde miraste la solución o pediste la explicación
+    #    (de las lecciones cerradas ese día y de la que esté en curso desde ese día)
+    while IFS=$'\t' read -r id tipo k; do
+        [ -n "$id" ] && [ -f "$LECCIONES/$id.sh" ] || continue
+        t=$(leccion_meta "$id" LECCION_TITULO)
+        enun=$( (source "$LECCIONES/$id.sh"; printf '%s\n' "${PASO_TXT[k]:-}") 2>/dev/null | head -n 3 | sed 's/^/> /')
+        if [ "$tipo" = solucion ]; then
+            p=5; lin="**Aula · $t, paso $k**: miraste la solución."$'\n'"$enun"
+            lin+=$'\n'"Sin mirarla: ¿qué pedía el paso, y por qué la solución funciona? Explicá cada pieza."
+        else
+            p=6; lin="**Aula · $t, paso $k**: pediste la explicación."$'\n'"$enun"
+            lin+=$'\n'"¿Qué era lo que no te cerraba? Explicá el mecanismo con tus palabras."
+        fi
+        pri[n]=$p; txt[n]=$lin; n=$(( n + 1 ))
+    done < <(jq -r --arg f "$f" --argjson d "$desde" '
+        ( [.lecciones | to_entries[] | select(.value.fecha == $f)
+             | {id: .key, sol: (.value.con_solucion // []), pis: (.value.con_pista // [])}]
+          + (if .actual != null and (.actual.inicio // 0) >= $d and (.actual.inicio // 0) < $d + 86400
+             then [{id: .actual.leccion, sol: (.actual.vistos // []), pis: (.actual.pistas // [])}] else [] end) )
+        | .[] | ((.sol[] as $k | [.id, "solucion", $k]), ((.pis - .sol)[] as $k | [.id, "pista", $k])) | @tsv' "$PROG" 2>/dev/null)
+
+    # 3) si sobra lugar, una pregunta de cierre de cada lección aprobada ese día
+    if (( n < 4 )); then
+        while read -r id; do
+            [ -n "$id" ] && [ -f "$LECCIONES/$id.sh" ] || continue
+            q=$( (source "$LECCIONES/$id.sh"; cierre) 2>/dev/null | awk '
+                /^ *[0-9]+\. / { sub(/^ *[0-9]+\. /, ""); cur = $0; next }
+                { sub(/^ +/, " "); cur = cur $0 }
+                END { print cur }')
+            [ -n "$q" ] && { pri[n]=8; txt[n]="**Aula · $(leccion_meta "$id" LECCION_TITULO)**: $q"; n=$(( n + 1 )); }
+        done < <(jq -r --arg f "$f" '.lecciones | to_entries[] | select(.value.fecha == $f) | .key' "$PROG" 2>/dev/null)
+    fi
+
+    local top; top=$(_bit_top_comandos "$desde")
+    echo "## Preguntas de hoy"
+    echo "<!-- Armadas con TU día: donde te trabaste y donde pediste ayuda. Respondelas SIN mirar nada. -->"
+    echo
+    if (( n == 0 )) && [ -z "$top" ]; then
+        echo "Hoy no hay actividad registrada en el Aula ni en la kata: escribí sobre lo que estudiaste por tu cuenta."
+        echo
+        return
+    fi
+    local i num=0 orden
+    orden=$(for (( i = 0; i < n; i++ )); do echo "${pri[i]} $i"; done | sort -s -n -k1,1 | head -n 4 | cut -d' ' -f2)
+    for i in $orden; do
+        num=$(( num + 1 ))
+        printf '%d. %s\n\n' "$num" "${txt[i]//$'\n'/$'\n   '}"
+    done
+    num=$(( num + 1 ))
+    echo "$num. Elegí un comando que te salió BIEN hoy y explicá cada pieza: qué hace cada opción y cada símbolo."
+    [ -n "$top" ] && echo "   (los que más usaste: $top)"
+    echo
+    (( n > 4 )) && echo "<!-- Quedaron $(( n - 4 )) temas más afuera: con 5 preguntas alcanza. -->" && echo
+    return 0
+}
+
+cmd_bitacora() {
+    estado_init
+    local ver=0 f
+    [ "${1:-}" = ver ] && { ver=1; shift; }
+    f=${1:-$(hoy)}
+    [[ $f =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || die "la fecha va como AAAA-MM-DD (ej.: aula bitacora 2026-11-26)"
+    local arch="$BITACORA/$f.md"
+    if [ "$ver" = 1 ]; then
+        [ -f "$arch" ] || die "no hay bitácora del $f (creala con: aula bitacora $f)"
+        cat "$arch"
+        return
+    fi
+    mkdir -p "$BITACORA"
+    if [ -f "$arch" ]; then
+        echo "${D}La bitácora del $f ya existe: la abro para que sigas. (Para leerla: aula bitacora ver $f)${N}"
+    else
+        local plantilla="$AULA_ROOT/bitacora/_plantilla.md" bloque
+        [ -f "$plantilla" ] || die "falta la plantilla $plantilla"
+        bloque=$(preguntas_del_dia "$f")
+        # el bloque va por el entorno: con -v, awk interpretaría las barras (\; \. …)
+        BLOQUE="$bloque" awk -v f="$f" '
+            { gsub(/AAAA-MM-DD/, f) }
+            { print }
+            /^> Escribila/ && !hecho { print ""; print ENVIRON["BLOQUE"]; hecho = 1 }' "$plantilla" > "$arch"
+        echo "${V}Creé ${arch/#$HOME/\~}${N} ${D}con las preguntas de hoy. Respondelas sin mirar nada.${N}"
+    fi
+    if [ -t 0 ] && [ -t 1 ]; then
+        echo "${D}Se abre en ${EDITOR:-nano}. En nano: Ctrl+O y Enter guarda, Ctrl+X sale.${N}"
+        sleep 1
+        "${EDITOR:-nano}" "$arch"
+        echo "${D}Tu bitácora queda en bitacora/ y tu progreso en progreso/: git los ignora, son tuyos.${N}"
+    else
+        echo "${D}(Sin terminal interactiva: no abro el editor. Abrila con: nano ${arch/#$HOME/\~})${N}"
+    fi
+}
+
+# salir → deja la lección en curso SIN aprobarla. No cambia su estado: si ya estaba
+# aprobada sigue aprobada, y si no, sigue pendiente. Apaga el registro de comandos.
+cmd_salir() {
+    estado_init
+    rm -f "$MARCA"
+    if [ "$(jqr '.actual != null')" != true ]; then
+        echo "No hay ninguna lección en curso. Las lecciones: aula mapa"
+        return 0
+    fi
+    local id paso total titulo est
+    id=$(act leccion); paso=$(act paso); total=$(act total)
+    titulo=$(leccion_meta "$id" LECCION_TITULO)
+    est=$(jqr --arg id "$id" '.lecciones[$id].estado // ""')
+    jqw '.actual = null'
+    if (( paso > total )); then
+        echo "Saliste de «$titulo» sin cerrarla, con todos los pasos hechos."
+    else
+        echo "Saliste de «$titulo» en el paso $paso de $total, sin aprobarla."
+    fi
+    if [ "$est" = aprobada ]; then
+        echo "${D}La tenías aprobada de antes: sigue aprobada, y su desafío sigue desbloqueado.${N}"
+    else
+        echo "${D}Sigue pendiente: su desafío todavía no entra en la kata.${N}"
+    fi
+    echo "${D}Para hacerla otra vez (arranca de cero): aula empezar $id · el mapa: aula mapa${N}"
+}
+
+cmd_historial() {
+    requiere_leccion
+    [ -s "$LOG" ] || { echo "Todavía no hay comandos registrados (¿corriste install.sh y abriste una terminal nueva?)"; return; }
+    local desde t rc cwd cmd
+    case ${1:---leccion} in
+        --paso) desde=$(act inicio_paso) ;;
+        *) desde=$(act inicio) ;;
+    esac
+    while IFS=$'\t' read -r t rc cwd cmd; do
+        [[ "$t" =~ ^[0-9]+$ ]] && (( t >= desde )) || continue
+        printf '%(%H:%M:%S)T  rc=%-3s %s$ %s\n' "$t" "$rc" "${cwd/#$HOME/\~}" "$cmd"
+    done < "$LOG"
+}
+
+# tutor → material para un tutor (una persona o un asistente): dónde está quien estudia y qué intentó
+cmd_tutor() {
+    requiere_leccion
+    local id paso; id=$(act leccion); paso=$(act paso)
+    echo "## Lección: $id · paso $paso/$(act total) · checks en este paso: $(act checks)"
+    echo "explicaciones pedidas en: $(jqr '.actual.pistas | map(tostring) | join(", ")') · soluciones vistas en: $(jqr '.actual.vistos | map(tostring) | join(", ")')"
+    local np; np=$(teoria_partes "$id")
+    [ "$np" -gt 0 ] && echo "teoría leída: $(jqr '.actual.teoria // 0') de $np partes"
+    if (( paso <= $(act total) )); then
+        ( source "$(leccion_archivo "$id")"
+          echo; echo "## Enunciado"; printf '%s\n' "${PASO_TXT[paso]}"
+          echo; echo "## Tipo: ${PASO_TIPO[paso]:-estado}"
+          echo; echo "## Explicación del motor"; printf '%s\n' "${PASO_AYUDA[paso]}"
+          [ -n "${PASO_AYUDA2[paso]:-}" ] && { echo; echo "## Por dentro (pista nivel 2)"; printf '%s\n' "${PASO_AYUDA2[paso]}"; }
+          echo; echo "## Solución de referencia (no la des de entrada: guiá)"; printf '%s\n' "${PASO_SOL[paso]}" )
+    fi
+    echo; echo "## Comandos que tipeó en este paso"
+    cmd_historial --paso
+    if (( paso <= $(act total) )); then
+        local tipo; tipo=$( (source "$(leccion_archivo "$id")"; printf '%s' "${PASO_TIPO[paso]:-estado}") )
+        if [ "$tipo" != respuesta ]; then
+            echo; echo "## Estado actual del verificador"
+            imprimir_resultado "$(evaluar_paso 2>&1)"
+        fi
+    fi
+}
+
+cmd_ayuda() {
+    cat <<EOF
+${B}aula${N} — la dimensión de estudio: teoría, demos y práctica guiada en un sandbox
+
+  aula mapa             las lecciones y cuál sigue
+  aula empezar [id|n]   empieza la próxima lección, o la que digas por id o número del mapa (también para rehacer una aprobada)
+  aula teoria [n]       la teoría: sin número, la próxima parte sin leer · n: esa parte
+                        · todo: entera · indice: las partes y cuáles leíste
+  aula demo [n]         lista los demos o corre el demo n (en una copia aparte)
+  aula paso             muestra el paso actual
+  aula check            verifica el paso actual
+  aula responder <r>    responde un paso que es una pregunta
+  aula pista [1|2]      explica el paso; la segunda vez, cómo funciona por dentro (no resta nada)
+  aula ver              muestra una solución del paso (tipeala vos después)
+  aula reset            regenera el sandbox si lo rompiste (conserva los pasos hechos)
+  aula cerrar           aprueba la lección y desbloquea su desafío
+  aula salir            deja la lección en curso SIN aprobarla (no cambia su estado)
+  aula bitacora [fecha] crea (o abre) la bitácora del día, con preguntas sobre lo que hiciste
+  aula bitacora ver [f] muestra la bitácora de hoy (o de esa fecha)
+  aula pausa            apaga el registro de comandos hasta que vuelvas (la lección sigue abierta)
+  aula historial        los comandos que tipeaste en esta lección
+
+Sandbox: ${SANDBOX/#$HOME/\~} · progreso: $PROG
+Los desafíos (sin ayuda, al azar, con repaso espaciado) son el otro motor: rogue ayuda
+EOF
+}
+
+main() {
+    local cmd=${1:-}; shift || true
+    if [ -z "$cmd" ]; then
+        estado_init
+        if [ "$(jqr '.actual != null')" = true ]; then cmd=paso; else cmd=mapa; fi
+    fi
+    case $cmd in
+        mapa|lecciones) cmd_mapa ;;
+        empezar|leccion) cmd_empezar "$@" ;;
+        teoria|teoría) cmd_teoria "$@" ;;
+        demo|demos) cmd_demo "$@" ;;
+        paso) cmd_paso ;;
+        check|verificar) cmd_check ;;
+        responder|r) cmd_responder "$@" ;;
+        pista|explicar) cmd_pista "$@" ;;
+        ver|solucion|solución) cmd_ver ;;
+        reset|regenerar) cmd_reset ;;
+        cerrar|aprobar) cmd_cerrar ;;
+        pausa) cmd_pausa ;;
+        salir|abandonar|dejar) cmd_salir ;;
+        bitacora|bitácora) cmd_bitacora "$@" ;;
+        historial) cmd_historial "$@" ;;
+        tutor) cmd_tutor ;;
+        ayuda|help|-h|--help) cmd_ayuda ;;
+        *) die "comando desconocido: $cmd (probá: aula ayuda)" ;;
+    esac
+}
+
+[[ "${BASH_SOURCE[0]}" == "$0" ]] && main "$@"

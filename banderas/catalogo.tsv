@@ -1,0 +1,398 @@
+# Catálogo de banderas para el mapa de `rogue banderas`. Columnas separadas por TAB:
+# comando	bandera	regex (ERE sobre la línea completa, o - para detectar el token)	descripción
+# Las letras cortas agrupadas (-la, -czf) se detectan solas, salvo en find.
+find	-type	-	tipo: f archivo, d directorio, l enlace
+find	-name	-	nombre por patrón (con comillas)
+find	-iname	-	nombre por patrón, sin distinguir mayúsculas
+find	-size	-	tamaño: +N/-N con c, k, M, G
+find	-mtime	-	modificado hace N días
+find	-mmin	-	modificado hace N minutos
+find	-newer	-	más nuevo que otro archivo
+find	-user	-	pertenece a un usuario
+find	-perm	-	permisos exactos o con / y -
+find	-empty	-	archivos o directorios vacíos
+find	-maxdepth	-	hasta qué profundidad bajar
+find	-mindepth	-	desde qué profundidad empezar
+find	-exec	-	ejecuta un comando por resultado ({} \; o {} +)
+find	-ok	-	como -exec pero pregunta antes
+find	-delete	-	borra lo encontrado
+find	-print0	-	separa resultados con el byte nulo
+find	-printf	-	formato de salida a medida
+find	-inum	-	busca por número de inodo
+find	-samefile	-	enlaces duros a un archivo
+find	-not	(^|[ \t])(-not|!)([ \t]|$)	niega una condición (! o -not)
+find	-o	(^|[ \t])-o([ \t]|$)	o lógico entre condiciones
+xargs	-0	-	entrada separada por byte nulo
+xargs	-n	-	cuántos argumentos por ejecución
+xargs	-I	-	reemplaza un marcador por cada entrada
+xargs	-P	-	ejecuciones en paralelo
+xargs	-r	-	no ejecutar si no hay entrada
+mv	-t	-	destino primero
+mv	-i	-	pregunta antes de sobrescribir
+mv	-n	-	nunca sobrescribe
+mv	-v	-	muestra lo que hace
+cp	-r	-	recursivo
+cp	-a	-	archivo: recursivo y conserva todo
+cp	-p	-	conserva permisos, dueño y fechas
+cp	-t	-	destino primero
+cp	-i	-	pregunta antes de sobrescribir
+cp	-u	-	solo si el origen es más nuevo
+mkdir	-p	-	crea padres, sin error si existe
+mkdir	-m	-	permisos al crear
+mkdir	-v	-	muestra lo que crea
+ls	-l	-	formato largo
+ls	-a	-	incluye ocultos
+ls	-A	-	ocultos sin . y ..
+ls	-h	-	tamaños legibles
+ls	-i	-	número de inodo
+ls	-R	-	recursivo
+ls	-t	-	ordena por fecha
+ls	-S	-	ordena por tamaño
+ls	-r	-	invierte el orden
+ls	-d	-	el directorio, no su contenido
+tar	-c	-	crear
+tar	-t	-	listar
+tar	-x	-	extraer
+tar	-f	-	archivo tar
+tar	-z	-	gzip
+tar	-J	-	xz
+tar	-j	-	bzip2
+tar	-v	-	detallado
+tar	-C	-	cambiar de directorio
+tar	--exclude	-	excluir por patrón
+tar	--strip-components	-	quitar niveles de ruta al extraer
+tar	-a	-	compresión según la extensión
+grep	-E	-	regex extendida
+grep	-i	-	ignora mayúsculas
+grep	-v	-	invierte: líneas que NO coinciden
+grep	-c	-	cuenta líneas que coinciden
+grep	-o	-	solo la parte que coincide
+grep	-w	-	palabra completa
+grep	-n	-	número de línea
+grep	-l	-	solo nombres de archivo
+grep	-r	-	recursivo
+grep	-F	-	texto fijo, sin regex
+grep	-A	-	líneas después
+grep	-B	-	líneas antes
+grep	-C	-	contexto alrededor
+wc	-l	-	líneas
+wc	-w	-	palabras
+wc	-c	-	bytes
+tee	-a	-	agrega en vez de sobrescribir
+bash	>	(^|[^0-9&>])>([^>&]|$)	redirige stdout (sobrescribe)
+bash	>>	(^|[^0-9&])>>	redirige stdout (agrega)
+bash	2>	2>[^&]	redirige stderr
+bash	2>&1	2>&1	stderr adonde va stdout
+bash	&>	&>	stdout y stderr juntos
+bash	|	[^|]\|[^|]	pipe
+bash	<	(^|[^<])<([^<(]|$)	stdin desde archivo
+bash	<<	<<[^<]	here-document
+bash	<<'EOF'	<<-? *['"]	here-document literal
+bash	<<<	<<<	here-string
+bash	/dev/null	/dev/null	descartar salida
+rm	-r	-	recursivo (carpetas con contenido)
+rm	-f	-	forzar, sin preguntar
+rm	-i	-	pregunta antes de cada borrado
+rm	-I	-	pregunta una vez si son muchos
+ln	-s	-	enlace simbólico
+ln	-r	-	ruta relativa al enlace
+ln	-f	-	reemplaza el destino si existe
+ln	-v	-	muestra lo que hace
+stat	-c	-	formato a medida (%i inodo, %h enlaces, %s tamaño)
+stat	-L	-	sigue los enlaces simbólicos
+readlink	-f	-	ruta final y absoluta
+sha256sum	-c	-	comprueba una lista de huellas
+sha256sum	--quiet	-	solo muestra los que fallan
+sha256sum	--status	-	sin salida: responde con el código
+sha256sum	--ignore-missing	-	ignora los que faltan
+md5sum	-c	-	comprueba una lista de huellas
+diff	-u	-	formato unificado
+diff	-r	-	compara carpetas
+diff	-q	-	solo dice si difieren
+diff	-y	-	lado a lado
+diff	-w	-	ignora espacios
+patch	-R	-	revierte un parche
+patch	-p	-	quita niveles de ruta (-p1)
+patch	--dry-run	-	prueba sin modificar
+patch	-b	-	deja copia de respaldo
+cmp	-s	-	silencioso: solo el código de salida
+sort	-n	-	numérico
+sort	-r	-	orden inverso
+sort	-u	-	sin repetidos
+sort	-t	-	separador de campos
+sort	-k	-	clave (columna)
+sort	-h	-	tamaños legibles (2K, 1G)
+sort	-V	-	versiones
+sort	-o	-	archivo de salida
+uniq	-c	-	cuenta repeticiones
+uniq	-d	-	solo las repetidas
+uniq	-u	-	solo las únicas
+uniq	-i	-	ignora mayúsculas
+cut	-d	-	separador
+cut	-f	-	campos
+cut	-c	-	caracteres
+cut	-s	-	omite líneas sin separador
+cut	--complement	-	todo menos lo pedido
+tr	-d	-	borra caracteres
+tr	-s	-	aprieta repetidos
+tr	-c	-	complemento del conjunto
+head	-n	-	primeras N líneas
+head	-c	-	primeros N bytes
+tail	-n	-	últimas N (o +N: desde la N)
+tail	-f	-	sigue el archivo en vivo
+sed	-n	-	no imprimir automáticamente
+sed	-i	-	editar en el lugar
+sed	-E	-	regex extendidas
+sed	-e	-	varios comandos
+sed	s///g	s[/#|].*[/#|]g	reemplazo global
+sed	/re/d	/[^/]*/d	borrar líneas por patrón
+sed	N,Mp	[0-9]+,[0-9$]+p	imprimir un rango
+awk	-F	-	separador de campos
+awk	-v	-	pasar una variable
+awk	NR	NR	número de línea
+awk	NF	NF	cantidad de campos
+awk	END	END[ ]*[{]	bloque final
+awk	BEGIN	BEGIN[ ]*[{]	bloque inicial
+awk	printf	printf	salida con formato
+awk	arrays	[a-z]+\[[$][0-9]+\]	acumular por clave
+file	-b	-	sin el nombre del archivo
+file	-i	-	tipo MIME
+base64	-d	-	decodificar
+base64	-w	-	ancho de línea (-w0)
+strings	-n	-	largo mínimo
+strings	-t	-	muestra la posición
+xxd	-p	-	hex plano
+xxd	-l	-	cuántos bytes
+xxd	-s	-	desde qué byte
+xxd	-r	-	de hex a binario
+od	-t	-	formato (x1 = hex por byte)
+od	-c	-	caracteres
+od	-N	-	cuántos bytes
+od	-A	-	formato de la posición
+man	-k	-	buscar por descripción (= apropos)
+man	-f	-	qué es, en una línea (= whatis)
+man	-a	-	todas las secciones, una tras otra
+man	-w	-	dónde está el archivo de la página
+man	-P	-	otro paginador (-P cat: texto plano)
+apropos	-s	-	solo algunas secciones
+apropos	-a	-	que estén todas las palabras
+whatis	-l	-	sin recortar las descripciones largas
+type	-t	-	una sola palabra: builtin, file…
+type	-a	-	todo lo que hay con ese nombre
+help	-d	-	la descripción de una línea
+help	-s	-	solo la sinopsis
+zgrep	-c	-	contar líneas en un .gz
+zgrep	-i	-	sin mayúsculas, en un .gz
+dpkg	-S	-	de qué paquete es un archivo
+dpkg	-L	-	qué archivos instaló un paquete
+getfacl	-R	-	recursivo: la ACL de todo el árbol
+getfacl	-s	-	solo los archivos con ACL extendida
+getfacl	--omit-header	-	sin las tres líneas de cabecera
+setfacl	-m	-	agregar o cambiar entradas
+setfacl	-x	-	sacar una entrada (sin permisos)
+setfacl	-b	-	borrar toda la ACL extendida
+setfacl	-d	-	ACL por defecto (la heredan los nuevos)
+setfacl	-R	-	recursivo
+setfacl	-n	-	no recalcular la máscara
+setfacl	-k	-	borrar solo la ACL por defecto
+setfacl	--restore	-	restaurar un respaldo de getfacl -R
+getent	passwd	-	la base de cuentas (como la ve el sistema)
+getent	group	-	la base de grupos
+chage	-l	-	ver el vencimiento de la contraseña
+useradd	-m	-	crear el directorio personal
+useradd	-s	-	la shell de la cuenta
+useradd	-G	-	grupos secundarios (con coma)
+usermod	-a	-	sumar a los grupos en vez de reemplazar
+usermod	-L	-	bloquear la contraseña
+passwd	-S	-	estado de la contraseña
+ps	aux	-	todos los procesos (estilo BSD)
+ps	-ef	-	todos los procesos (estilo UNIX)
+ps	-o	-	elegir columnas
+ps	--sort	-	ordenar por una columna
+ps	-p	-	solo esos PID
+pgrep	-x	-	nombre exacto
+pgrep	-a	-	con la línea de comando
+pgrep	-f	-	buscar en la línea de comando completa
+pgrep	-u	-	de un usuario
+pkill	-x	-	nombre exacto
+kill	-9	-	KILL: no se puede atrapar
+kill	-STOP	-	pausar
+kill	-CONT	-	seguir
+kill	-l	-	listar las señales
+renice	-n	-	el nice nuevo
+nice	-n	-	lanzar con ese nice
+systemctl	--user	-	la instancia de usuario
+systemctl	status	-	estado completo de una unidad
+systemctl	is-active	-	una palabra: active, inactive, failed
+systemctl	is-enabled	-	enabled, disabled, static…
+systemctl	enable	-	arrancar en el próximo inicio
+systemctl	--now	-	con enable/disable: también ahora
+systemctl	daemon-reload	-	releer los archivos de unidad
+systemctl	link	-	usar una unidad de otra carpeta
+systemctl	list-timers	-	los timers y cuándo tocan
+systemctl	show	-	propiedades sueltas (-p)
+systemctl	mask	-	que no se pueda arrancar
+journalctl	-u	-	una unidad
+journalctl	-f	-	seguir en vivo
+journalctl	-n	-	las últimas N líneas
+journalctl	--since	-	desde un momento
+journalctl	-p	-	por prioridad (err…)
+journalctl	-b	-	desde el arranque
+journalctl	-o	-	formato de salida (cat)
+dpkg	-l	-	listar paquetes (ii, rc, hi)
+dpkg	-s	-	la ficha de un paquete instalado
+dpkg-query	-W	-	consulta a medida (con -f)
+dpkg-deb	-c	-	listar el contenido de un .deb
+dpkg-deb	-x	-	extraer un .deb sin instalarlo
+dpkg-deb	-f	-	campos de la ficha de un .deb
+dpkg-deb	-I	-	la ficha completa de un .deb
+apt	show	-	la ficha en el repositorio
+apt	search	-	buscar en el catálogo
+apt	update	-	refrescar el catálogo
+apt	purge	-	quitar con la configuración
+apt	autoremove	-	quitar dependencias huérfanas
+apt	-y	-	no preguntar
+apt-cache	policy	-	versión instalada y candidata
+apt-mark	hold	-	retener un paquete
+ip	-br	-	una línea por interfaz
+ip	-4	-	solo IPv4
+ip	route	-	la tabla de rutas
+ip	addr	-	direcciones de las interfaces
+ip	link	-	las interfaces
+ss	-t	-	TCP
+ss	-u	-	UDP
+ss	-l	-	solo los que escuchan
+ss	-n	-	números, sin traducir
+ss	-p	-	qué programa
+curl	-o	-	guardar en un archivo
+curl	-I	-	solo los encabezados
+curl	-s	-	sin barra de progreso
+curl	-w	-	formato de salida (%{http_code})
+curl	-v	-	todo el diálogo
+lsblk	-f	-	con sistema de archivos, etiqueta y UUID
+lsblk	-d	-	solo los dispositivos
+lsblk	-o	-	elegir columnas
+findmnt	-n	-	sin títulos
+findmnt	-o	-	elegir columnas
+df	-h	-	unidades legibles
+df	-i	-	inodos
+du	-s	-	solo el total
+du	-h	-	unidades legibles
+truncate	-s	-	el tamaño
+sfdisk	-l	-	ver la tabla
+sfdisk	-d	-	la tabla como guion (respaldo)
+sfdisk	-J	-	la tabla en JSON
+mkfs.ext4	-L	-	la etiqueta
+blkid	-s	-	una etiqueta (UUID, LABEL, TYPE)
+blkid	-o	-	formato de salida (value)
+tune2fs	-L	-	cambiar la etiqueta
+dumpe2fs	-h	-	solo el superbloque
+debugfs	-R	-	correr un comando
+debugfs	-w	-	abrir para escribir
+mount	-o	-	opciones (loop, ro…)
+findmnt	-T	-	el sistema de archivos que contiene a una carpeta
+findmnt	-t	-	filtrar por tipo
+readlink	-f	-	la ruta real, siguiendo los enlaces
+lxc	launch	-	crear y arrancar un contenedor
+lxc	exec	-	correr un comando adentro
+lxc	list	-	los contenedores
+lxc	snapshot	-	sacar una foto
+lxc	restore	-	volver a una foto
+lxc	file	-	push/pull de archivos
+lxc	delete	-	borrar un contenedor o una foto
+useradd	-r	-	cuenta de sistema
+useradd	-M	-	sin carpeta personal
+usermod	-G	-	reemplazar los grupos secundarios
+usermod	-s	-	cambiar la shell
+passwd	-l	-	bloquear la contraseña
+chage	-M	-	máximo de días
+chage	-W	-	días de aviso
+gpasswd	-a	-	sumar a un grupo
+gpasswd	-d	-	sacar de un grupo
+groupadd	-g	-	con GID elegido
+userdel	-r	-	con su carpeta personal
+chown	-R	-	recursivo
+chown	-h	-	el enlace, no el destino
+chgrp	-R	-	recursivo
+find	-nouser	-	sin dueño existente
+find	-nogroup	-	sin grupo existente
+find	-xdev	-	sin cruzar a otros sistemas de archivos
+visudo	-f	-	editar un archivo de sudoers.d
+visudo	-c	-	revisar la sintaxis
+sudo	-l	-	qué te permite
+sudo	-U	-	de otro usuario (con -l)
+sudo	-u	-	como otro usuario
+sudo	-i	-	una shell de root
+docker	run	-	correr un contenedor
+docker	-d	-	en segundo plano
+docker	-p	-	publicar un puerto (AFUERA:ADENTRO)
+docker	-v	-	montar un volumen
+docker	ps	-	los contenedores
+docker	exec	-	un comando adentro
+docker	logs	-	lo que escribió el programa
+docker	build	-	construir una imagen
+docker	images	-	las imágenes
+docker	rm	-	borrar un contenedor
+docker	inspect	-	el detalle en JSON
+docker	port	-	los puertos publicados
+export	-p	-	listar las exportadas
+type	-t	-	una palabra: alias, function, builtin…
+type	-a	-	todas las coincidencias
+alias	-p	-	listar los alias
+read	-r	-	no interpretar las barras
+set	-e	-	cortar al primer error
+set	-u	-	error con variables inexistentes
+set	-o	-	opciones largas (pipefail)
+bash	-x	-	ver cada línea al correr
+bash	-n	-	revisar la sintaxis sin correr
+crontab	-l	-	ver tu crontab
+crontab	-e	-	editar tu crontab
+crontab	-r	-	borrarlo entero (¡cuidado!)
+git	init	-	crear un repositorio
+git	add	-	preparar cambios
+git	commit	-	sacar la foto
+git	status	-	qué cambió
+git	log	-	la historia
+git	diff	-	qué cambió, línea por línea
+git	switch	-	cambiar o crear ramas
+git	merge	-	traer los cambios de otra rama
+git	restore	-	deshacer cambios
+git	clone	-	copiar un repositorio
+git	blame	-	quién cambió cada línea
+git	--staged	-	lo preparado (con diff/restore)
+git	-S	-	buscar el commit que agregó un texto
+vim	-R	-	solo lectura
+vim	-es	-	sin pantalla, con comandos
+vimdiff	-	-	comparar dos archivos
+ssh	-i	-	elegir la clave privada
+ssh	-F	-	usar otro archivo de config
+ssh	-p	-	otro puerto
+ssh	-v	-	ver la negociación (depurar)
+ssh	-o	-	una opción del config en la línea
+ssh	-J	-	saltar por otro host (ProxyJump)
+ssh	-L	-	reenviar un puerto local
+ssh-keygen	-t	-	el tipo de clave (ed25519)
+ssh-keygen	-f	-	el archivo de la clave
+ssh-keygen	-N	-	la frase de paso
+ssh-keygen	-C	-	el comentario
+ssh-keygen	-R	-	borrar un host de known_hosts
+ssh-keygen	-l	-	la huella de una clave
+ssh-keygen	-y	-	la pública a partir de la privada
+scp	-i	-	elegir la clave privada
+scp	-r	-	copiar carpetas
+scp	-P	-	otro puerto (mayúscula)
+scp	-F	-	usar otro archivo de config
+ssh-copy-id	-i	-	qué pública instalar
+pwd	-P	-	la ruta física, siguiendo los enlaces
+cd	-	(^|[;&|] *)cd +- *($|[;&|])	volver a la carpeta anterior
+cd	~	(^|[;&|] *)cd( +~/?)? *($|[;&|])	ir a la carpeta personal
+cd	..	(^|[;&|] *)cd +\.\.(/|[[:space:]]|$)	subir a la carpeta de arriba
+echo	-n	-	sin el salto de línea final
+echo	-e	-	interpreta \n, \t y compañía
+cat	-n	-	numera las líneas
+cat	-A	-	muestra lo invisible: $ al final de línea, ^I tabulaciones
+less	-N	-	numera las líneas
+less	-S	-	no corta las líneas largas (se mueve de costado)
+tail	+N	tail( +-[a-zA-Z]+)* +-n *\+[0-9]+	desde la línea N hasta el final
+uname	-r	-	la versión del kernel
+uname	-a	-	todo: kernel, máquina, versión

@@ -1,0 +1,780 @@
+#!/usr/bin/env bash
+# rogue — motor de los Desafíos (la mazmorra procedural) de linux-lab-lfcs.
+# Genera salas al azar a partir de "átomos" (desafios/atomos/*.sh), verifica el estado
+# final del sistema y lleva el repaso espaciado de cada átomo en progreso/estado.json.
+set -uo pipefail
+
+ROGUE_ROOT=$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)
+ROGUE_DATA=${ROGUE_DATA:-$ROGUE_ROOT/progreso}
+ROGUE_HOME=${ROGUE_HOME:-$HOME/.rogue}
+SALA=${ROGUE_SALA:-$HOME/rogue/sala}
+if [ -n "${ROGUE_TZ:-}" ]; then export TZ=$ROGUE_TZ; fi   # por defecto, la hora de tu sistema
+
+ESTADO=$ROGUE_DATA/estado.json
+LOG=$ROGUE_HOME/historial.log
+ACTIVO=$ROGUE_HOME/activo
+AULA_PROG=$ROGUE_DATA/aula.json   # lo escribe bin/aula: qué lecciones aprobaste
+LIBRE=${ROGUE_LIBRE:-0}           # 1 = sin candado del Aula (solo para pruebas)
+KATA_N=${ROGUE_KATA:-5}        # salas por kata
+NUEVOS_MAX=${ROGUE_NUEVOS:-3}  # átomos nuevos por día
+INTERVALOS=(1 1 3 7 21 60)     # días hasta el próximo repaso, según el nivel alcanzado
+FACTOR_TIEMPO=(100 80 60 45 35 30)  # % del tiempo base del átomo, según el nivel
+
+# shellcheck source=../motor/lib.sh
+source "$ROGUE_ROOT/motor/lib.sh"
+
+if [ -t 1 ]; then
+    B=$'\e[1m'; D=$'\e[2m'; V=$'\e[32m'; A=$'\e[33m'; RJ=$'\e[31m'; C=$'\e[36m'; N=$'\e[0m'
+else
+    B=""; D=""; V=""; A=""; RJ=""; C=""; N=""
+fi
+
+die() { echo "rogue: $*" >&2; exit 1; }
+
+# ── estado ──────────────────────────────────────────────────────────────────
+estado_init() {
+    command -v jq >/dev/null || die "falta jq (sudo apt install jq)"
+    mkdir -p "$ROGUE_DATA" "$ROGUE_HOME"
+    [ -s "$ESTADO" ] || echo '{"version":1,"atomos":{},"kata":null,"katas":[]}' > "$ESTADO"
+}
+jqr() { jq -r "$@" "$ESTADO"; }
+jqw() {
+    local tmp
+    tmp=$(mktemp) || die "no pude crear un temporal"
+    if jq "$@" "$ESTADO" > "$tmp"; then
+        cat "$tmp" > "$ESTADO"   # cat > (no mv): conserva el archivo (y sus permisos) aunque esté en una carpeta montada
+    else
+        rm -f "$tmp"; die "no pude actualizar $ESTADO"
+    fi
+    rm -f "$tmp"
+}
+
+hoy() { date +%F; }
+mas_dias() { date -d "$1 + $2 days" +%F; }
+ahora() { date +%s; }
+
+atomos_orden() { grep -v -E '^\s*(#|$)' "$ROGUE_ROOT/desafios/atomos/orden.txt"; }
+
+# El candado del Aula: un átomo NUEVO solo entra en la kata cuando aprobaste su lección.
+# Los átomos que ya jugaste siguen en el repaso aunque no tengan lección aprobada.
+desbloqueados() {
+    [ -s "$AULA_PROG" ] || return 0
+    jq -r '.lecciones[]? | select(.estado == "aprobada") | .desbloquea // empty' "$AULA_PROG" 2>/dev/null
+}
+desbloqueado() { [ "$LIBRE" = 1 ] || desbloqueados | grep -qxF "$1"; }
+# proximo_bloqueado → el primer átomo nunca jugado que todavía espera su lección
+proximo_bloqueado() {
+    [ "$LIBRE" = 1 ] && return 0
+    local id
+    while read -r id; do
+        [ -n "$(jqr --arg id "$id" '.atomos[$id].proximo // ""')" ] && continue
+        desbloqueado "$id" || { printf '%s' "$id"; return 0; }
+    done < <(atomos_orden)
+}
+# leccion_de_atomo ID → la lección del Aula que desbloquea ese átomo (en una serie de cápsulas, la última)
+leccion_de_atomo() {
+    local f l
+    f=$(grep -l -E "^LECCION_ATOMO=\"?$1\"?s*(#.*)?$" "$ROGUE_ROOT"/aula/lecciones/*.sh 2>/dev/null | head -n 1)
+    l=$(basename "${f:-$1}" .sh); printf '%s' "$l"
+}
+atomo_archivo() {
+    local f="$ROGUE_ROOT/desafios/atomos/$1.sh"
+    [ -f "$f" ] || die "no existe el átomo $1 ($f)"
+    printf '%s' "$f"
+}
+atomo_meta() { ( source "$(atomo_archivo "$1")"; eval "printf '%s' \"\${$2}\"" ); }
+# atomo_faltan ID → los comandos de ATOMO_REQUIERE que no están instalados (vacío si están todos)
+atomo_faltan() {
+    local c out=""
+    for c in $(atomo_meta "$1" ATOMO_REQUIERE 2>/dev/null); do command -v "$c" >/dev/null 2>&1 || out+="$c "; done
+    { [ "$(atomo_meta "$1" ATOMO_LXD 2>/dev/null)" = 1 ] || [ "$(atomo_meta "$1" ATOMO_NECESITA_LAB 2>/dev/null)" = 1 ]; } && out+="$(lab_falta) "
+    [ "$(atomo_meta "$1" ATOMO_DOCKER 2>/dev/null)" = 1 ] && out+="$(docker_falta) "
+    out=${out% }
+    printf '%s' "${out% }"
+}
+
+# en_atomo ID NIVEL SEMILLA FUNCIÓN… → corre funciones del átomo en una subshell,
+# dentro de la sala, con plan() ya ejecutado desde la semilla.
+en_atomo() {
+    local id=$1 nivel=$2 semilla=$3; shift 3
+    (
+        source "$(atomo_archivo "$id")"
+        NIVEL=$nivel; SEMILLA=$semilla
+        RANDOM=$semilla
+        plan
+        cd "$SALA" || exit 99
+        for fn in "$@"; do "$fn"; done
+    )
+}
+_variante() { printf '%s' "${VARIANTE:-}"; }
+_verificar() { _PASS=0; _FAIL=0; verificar; echo "[RESUMEN] pass=$_PASS fail=$_FAIL"; }
+
+tiempo_obj() {  # ID NIVEL → segundos
+    local base; base=$(atomo_meta "$1" ATOMO_TIEMPO_BASE)
+    echo $(( ${base:-600} * FACTOR_TIEMPO[$2] / 100 ))
+}
+mmss() { printf '%d:%02d' $(( $1 / 60 )) $(( $1 % 60 )); }
+barra() { local i s=""; for (( i = 0; i < 5; i++ )); do (( i < $1 )) && s+="●" || s+="○"; done; printf '%s' "$s"; }
+
+# ── sala ────────────────────────────────────────────────────────────────────
+preparar_sala() {
+    case "$SALA" in
+        "$HOME"/?*|/tmp/?*) ;;
+        *) die "por seguridad, la sala tiene que estar dentro de \$HOME o /tmp (es $SALA)" ;;
+    esac
+    mkdir -p "$SALA"
+    chmod -R u+rwX "$SALA" 2>/dev/null
+    find "$SALA" -mindepth 1 -delete 2>/dev/null || die "no pude vaciar $SALA"
+}
+
+# limpiar_sala_anterior → si el átomo de la sala que se cierra declara limpiar(), lo corre
+# (saca lo que dejó fuera de la sala: unidades de systemd, procesos de práctica…)
+limpiar_sala_anterior() {
+    local id; id=$(jqr '.kata.sala.atomo // ""' 2>/dev/null)
+    [ -n "$id" ] && [ -f "$(atomo_archivo "$id")" ] || return 0
+    ( source "$(atomo_archivo "$id")"; declare -F limpiar >/dev/null || exit 0
+      cd "$SALA" 2>/dev/null || exit 0; limpiar ) >/dev/null 2>&1
+    return 0
+}
+
+generar_sala() {
+    local pos id cuenta nivel semilla variante
+    pos=$(jqr '.kata.pos')
+    id=$(jqr ".kata.cola[$pos].atomo")
+    cuenta=$(jqr ".kata.cola[$pos].cuenta")
+    nivel=$(jqr --arg id "$id" '.atomos[$id].nivel // 0')
+    semilla=$(( ${SRANDOM:-$RANDOM$$} % 1000000000 ))
+    limpiar_sala_anterior
+    preparar_sala
+    en_atomo "$id" "$nivel" "$semilla" generar || die "falló la generación de $id"
+    variante=$(en_atomo "$id" "$nivel" "$semilla" _variante)
+    jqw --arg id "$id" --argjson n "$nivel" --argjson s "$semilla" --arg v "$variante" \
+        --argjson t "$(ahora)" --argjson c "$cuenta" \
+        '.kata.sala = {atomo:$id, nivel:$n, semilla:$s, variante:$v, cuenta:$c,
+                       inicio:$t, estado:"abierta", pista:0, checks:0, segundos:null}'
+    : > "$ACTIVO"
+}
+
+sala_campo() { jqr ".kata.sala.$1"; }
+requiere_sala() {
+    estado_init
+    [ "$(jqr '.kata != null and (.kata.fin | not) and .kata.sala != null')" = true ] \
+        || die "no hay una sala activa. Empezá con: rogue kata"
+}
+
+cmd_consigna() {
+    requiere_sala
+    local id nivel semilla pos total cuenta titulo obj estado
+    id=$(sala_campo atomo); nivel=$(sala_campo nivel); semilla=$(sala_campo semilla)
+    pos=$(jqr '.kata.pos'); total=$(jqr '.kata.cola | length')
+    cuenta=$(sala_campo cuenta); estado=$(sala_campo estado)
+    titulo=$(atomo_meta "$id" ATOMO_TITULO)
+    obj=$(tiempo_obj "$id" "$nivel")
+    echo "${B}${C}══ Sala $((pos + 1))/$total · $titulo${N}"
+    printf '%s\n' "${D}átomo: $id · nivel $(barra "$nivel") $nivel/5 · tiempo objetivo $(mmss "$obj") · $([ "$cuenta" = true ] && echo "cuenta para tu repaso" || echo "práctica (no mueve tu nivel)")${N}"
+    echo "${D}trabajás en: ${SALA/#$HOME/\~}${N}"
+    [ "$estado" != abierta ] && echo "${A}(esta sala ya está $estado: seguí con 'rogue siguiente')${N}"
+    echo
+    en_atomo "$id" "$nivel" "$semilla" consigna
+    echo
+    echo "${D}Cuando termines: rogue check · ayuda: rogue pista · te rendís: rogue rendirse${N}"
+}
+
+# ── kata ────────────────────────────────────────────────────────────────────
+armar_cola() {
+    local h id prox
+    h=$(hoy)
+    local -a debidos=() nuevos=() vistos=()
+    while read -r id; do
+        # un átomo que necesita algo que no está instalado no se sirve (rogue estado avisa qué falta)
+        [ -z "$(atomo_faltan "$id")" ] || continue
+        prox=$(jqr --arg id "$id" '.atomos[$id].proximo // ""')
+        if [ -z "$prox" ]; then
+            desbloqueado "$id" && nuevos+=("$id")
+        else
+            vistos+=("$id")
+            [[ "$prox" < "$h" || "$prox" == "$h" ]] && debidos+=("$prox $id")
+        fi
+    done < <(atomos_orden)
+
+    local -a cola=() cuentan=()
+    if (( ${#debidos[@]} )); then
+        while read -r _ id; do cola+=("$id"); done < <(printf '%s\n' "${debidos[@]}" | sort)
+    fi
+    # el límite de nuevos es POR DÍA: descuenta los que ya se presentaron hoy en otra kata
+    local ya_hoy cupo
+    ya_hoy=$(jqr --arg h "$h" '[.atomos[] | select((.registros[0].fecha // "") == $h)] | length')
+    cupo=$(( NUEVOS_MAX - ya_hoy )); (( cupo < 0 )) && cupo=0
+    cola+=("${nuevos[@]:0:$cupo}")
+    cuentan=("${cola[@]}")
+
+    # Relleno con práctica: los átomos más flojos, repetidos con otra semilla.
+    local -a pool=()
+    if (( ${#cola[@]} + ${#vistos[@]} )); then
+        mapfile -t pool < <(for id in $(printf '%s\n' "${cola[@]}" "${vistos[@]}" | sort -u); do
+            echo "$(jqr --arg id "$id" '.atomos[$id].nivel // 0') $id"
+        done | sort -n | awk '{print $2}')
+    fi
+    local i=0
+    while (( ${#cola[@]} < KATA_N && ${#pool[@]} > 0 )); do
+        local cand=${pool[i % ${#pool[@]}]}
+        i=$(( i + 1 ))
+        if (( ${#pool[@]} > 1 && ${#cola[@]} > 0 )) && [ "${cola[${#cola[@]} - 1]}" = "$cand" ]; then continue; fi
+        cola+=("$cand")
+    done
+
+    # JSON: las primeras apariciones de los átomos de "cuentan" mueven el nivel
+    local json="[" vistos_cola=" " c
+    for id in "${cola[@]}"; do
+        c=false
+        if [[ " ${cuentan[*]} " == *" $id "* && "$vistos_cola" != *" $id "* ]]; then c=true; fi
+        vistos_cola+="$id "
+        json+="{\"atomo\":\"$id\",\"cuenta\":$c},"
+    done
+    printf '%s' "${json%,}]"
+}
+
+cmd_kata() {
+    estado_init
+    local activa fecha
+    activa=$(jqr '.kata != null and (.kata.fin | not)')
+    fecha=$(jqr '.kata.fecha // ""')
+    if [ "$activa" = true ] && [ "$fecha" = "$(hoy)" ]; then
+        echo "${D}Tenés una kata en curso.${N}"
+        cmd_consigna
+        return
+    fi
+    if [ "$activa" = true ]; then
+        echo "${A}La kata del $fecha quedó sin terminar: la archivo y armo la de hoy.${N}"
+        limpiar_sala_anterior
+        jqw '.kata.fin = true | .katas += [{fecha:.kata.fecha, salas:(.kata.cola|length), resultados:(.kata.resultados // []), abandonada:true}]'
+    fi
+    local cola
+    cola=$(armar_cola)
+    if [ "$cola" = "[]" ]; then
+        echo "${B}Todavía no hay desafíos para vos.${N}"
+        echo "Los átomos se desbloquean cuando aprobás su lección en el Aula."
+        echo "Empezá por la primera:  ${C}aula empezar${N}   (el mapa: aula mapa)"
+        return 0
+    fi
+    jqw --argjson cola "$cola" --arg f "$(hoy)" --argjson t "$(ahora)" \
+        '.kata = {fecha:$f, inicio:$t, cola:$cola, pos:0, fin:false, resultados:[], sala:null}'
+    local n cuentan
+    n=$(jqr '.kata.cola | length'); cuentan=$(jqr '[.kata.cola[] | select(.cuenta)] | length')
+    echo "${B}Kata del $(hoy): $n salas${N} ${D}($cuentan cuentan para tu repaso, $((n - cuentan)) de práctica)${N}"
+    jqr '.kata.cola | to_entries[] | "  \(.key + 1). \(.value.atomo)\(if .value.cuenta then "" else "  (práctica)" end)"'
+    local bloq
+    bloq=$(proximo_bloqueado)
+    [ -n "$bloq" ] && echo "${D}  Próximo átomo nuevo: $bloq · se desbloquea con su lección (aula empezar $(leccion_de_atomo "$bloq"))${N}"
+    echo
+    generar_sala
+    cmd_consigna
+}
+
+# ── resultado y repaso espaciado ───────────────────────────────────────────
+# registrar superada|rendida
+registrar() {
+    local tipo=$1 id nivel pista seg obj cuenta res nuevo dias prox h
+    id=$(sala_campo atomo); nivel=$(sala_campo nivel); pista=$(sala_campo pista)
+    cuenta=$(sala_campo cuenta)
+    seg=$(( $(ahora) - $(sala_campo inicio) ))
+    obj=$(tiempo_obj "$id" "$nivel")
+    if [ "$tipo" = rendida ]; then res=rendido; nuevo=0
+    elif (( pista == 0 && seg <= obj )); then res=limpio; nuevo=$(( nivel < 5 ? nivel + 1 : 5 ))
+    elif (( pista == 0 )); then res=lento; nuevo=$(( nivel < 2 ? nivel + 1 : nivel ))
+    elif (( pista == 1 )); then res=pista1; nuevo=$(( nivel == 0 ? 1 : nivel ))
+    elif (( pista == 2 )); then res=pista2; nuevo=$(( nivel <= 1 ? 1 : nivel - 1 ))
+    else res=pista3; nuevo=$(( nivel >= 2 ? nivel - 2 : 0 ))
+    fi
+    h=$(hoy)
+    if [ "$cuenta" = true ]; then
+        [ "$res" = limpio ] && dias=${INTERVALOS[nuevo]} || dias=1
+        prox=$(mas_dias "$h" "$dias")
+    else
+        # práctica: no mueve el nivel; si te costó, adelanta el repaso a mañana
+        nuevo=$nivel
+        prox=$(jqr --arg id "$id" '.atomos[$id].proximo // ""')
+        if [[ "$res" =~ ^(rendido|pista2|pista3)$ ]]; then
+            local man; man=$(mas_dias "$h" 1)
+            [[ -z "$prox" || "$man" < "$prox" ]] && prox=$man
+        fi
+        [ -z "$prox" ] && prox=$(mas_dias "$h" 1)
+    fi
+    local reg
+    reg=$(jq -n --arg f "$h" --arg v "$(sala_campo variante)" --argjson s "$seg" --argjson p "$pista" \
+        --arg r "$res" --argjson a "$nivel" --argjson d "$nuevo" --argjson c "$cuenta" \
+        --argjson k "$(sala_campo checks)" --argjson i "$(sala_campo inicio)" \
+        '{fecha:$f, variante:$v, inicio:$i, segundos:$s, pista:$p, checks:$k, resultado:$r, nivel_antes:$a, nivel_despues:$d, cuenta:$c}')
+    jqw --arg id "$id" --argjson reg "$reg" --arg prox "$prox" --argjson n "$nuevo" --arg h "$h" \
+        --arg est "$tipo" --argjson s "$seg" '
+        .atomos[$id] = ((.atomos[$id] // {nivel:0, repeticiones:0, registros:[]})
+            | .nivel = $n | .proximo = $prox | .ultimo = $h
+            | .repeticiones += 1 | .registros += [$reg])
+        | .kata.sala.estado = $est | .kata.sala.segundos = $s
+        | .kata.resultados += [$reg + {atomo:$id}]'
+    REG_RES=$res; REG_SEG=$seg; REG_OBJ=$obj; REG_NUEVO=$nuevo; REG_PROX=$prox; REG_NIVEL=$nivel
+}
+
+cmd_check() {
+    requiere_sala
+    local id nivel semilla estado out fails
+    id=$(sala_campo atomo); nivel=$(sala_campo nivel); semilla=$(sala_campo semilla)
+    estado=$(sala_campo estado)
+    out=$(en_atomo "$id" "$nivel" "$semilla" _verificar 2>&1)
+    echo "$out" | grep -v '^\[RESUMEN\]' | sed -e "s/^\[PASS\]/${V}[PASS]${N}/" -e "s/^\[FAIL\]/${RJ}[FAIL]${N}/"
+    fails=$(echo "$out" | sed -n 's/^\[RESUMEN\] pass=[0-9]* fail=\([0-9]*\)$/\1/p')
+    [ -n "$fails" ] || { echo "${RJ}El verificador del átomo terminó con error.${N}"; return 2; }
+    local np; np=$(echo "$out" | sed -n 's/^\[RESUMEN\] pass=\([0-9]*\) .*/\1/p')
+    if [ "$estado" != abierta ]; then
+        echo; echo "${D}($np/$((np + fails)) · la sala ya estaba $estado; esto no cambia tu registro)${N}"
+        [ "$fails" -eq 0 ]; return
+    fi
+    jqw '.kata.sala.checks += 1'
+    echo
+    if [ "$fails" -gt 0 ]; then
+        echo "${A}$np/$((np + fails)) criterios OK.${N} Seguí intentando; pista con: rogue pista"
+        return 1
+    fi
+    registrar superada
+    local etiqueta
+    case $REG_RES in
+        limpio) etiqueta="${V}LIMPIA${N} (sin pistas y en tiempo)" ;;
+        lento)  etiqueta="${A}superada, pero fuera de tiempo${N}" ;;
+        pista*) etiqueta="${A}superada con pista ${REG_RES#pista}${N}" ;;
+    esac
+    echo "${B}✔ Sala superada en $(mmss "$REG_SEG")${N} (objetivo $(mmss "$REG_OBJ")) · $etiqueta"
+    if [ "$(sala_campo cuenta)" = true ]; then
+        echo "  Nivel del átomo: $(barra "$REG_NIVEL") $REG_NIVEL → $(barra "$REG_NUEVO") $REG_NUEVO · próximo repaso: $REG_PROX"
+    else
+        echo "  ${D}Sala de práctica: tu nivel no cambia ($REG_NUEVO/5).${N}"
+    fi
+    echo "  Siguiente sala: rogue siguiente"
+}
+
+cmd_pista() {
+    requiere_sala
+    [ "$(sala_campo estado)" = abierta ] || die "la sala ya está cerrada: las pistas no hacen falta"
+    local actual n id
+    actual=$(sala_campo pista)
+    n=${1:-$(( actual + 1 ))}
+    [[ "$n" =~ ^[1-3]$ ]] || { [ "$n" -gt 3 ] 2>/dev/null && die "no hay más pistas: la última salida es 'rogue rendirse'"; die "uso: rogue pista [1-3]"; }
+    (( n > actual )) && jqw --argjson n "$n" '.kata.sala.pista = $n'
+    id=$(sala_campo atomo)
+    local costo=("" "tu nivel no sube" "tu nivel baja 1" "tu nivel baja 2")
+    echo "${B}Pista $n/3${N} ${D}(costo si la usás: ${costo[n]}; cuenta la más alta que pidas)${N}"
+    echo
+    en_atomo "$id" "$(sala_campo nivel)" "$(sala_campo semilla)" "pista$n"
+}
+
+cmd_rendirse() {
+    requiere_sala
+    [ "$(sala_campo estado)" = abierta ] || die "la sala ya está cerrada"
+    registrar rendida
+    echo "${A}Te rendiste en esta sala.${N} El átomo vuelve al nivel 0 y reaparece mañana."
+    echo
+    en_atomo "$(sala_campo atomo)" "$(sala_campo nivel)" "$(sala_campo semilla)" solucion
+    echo
+    echo "${D}Probá la solución en la sala para verla funcionar (rogue check te lo confirma), y después: rogue siguiente${N}"
+}
+
+cmd_siguiente() {
+    requiere_sala
+    local estado pos total
+    estado=$(sala_campo estado)
+    [ "$estado" = abierta ] && die "esta sala sigue abierta: resolvela (rogue check) o rendite (rogue rendirse)"
+    pos=$(jqr '.kata.pos'); total=$(jqr '.kata.cola | length')
+    if (( pos + 1 >= total )); then
+        limpiar_sala_anterior
+        jqw '.kata.fin = true | .katas += [{fecha:.kata.fecha, salas:(.kata.cola|length), resultados:.kata.resultados}]'
+        rm -f "$ACTIVO"
+        echo "${B}${V}🏁 Kata completa.${N}"
+        jqr '.kata.resultados[] | "  \(.atomo): \(.resultado) en \(.segundos)s\(if .cuenta then " · nivel \(.nivel_antes)→\(.nivel_despues)" else " · práctica" end)"'
+        echo
+        echo "${D}Tu mapa de banderas: rogue banderas · estado general: rogue estado${N}"
+        return
+    fi
+    jqw '.kata.pos += 1'
+    generar_sala
+    cmd_consigna
+}
+
+cmd_abandonar() {
+    estado_init
+    [ "$(jqr '.kata != null and (.kata.fin | not)')" = true ] || die "no hay kata en curso"
+    limpiar_sala_anterior
+    jqw '.kata.fin = true | .katas += [{fecha:.kata.fecha, salas:(.kata.cola|length), resultados:.kata.resultados, abandonada:true}]'
+    rm -f "$ACTIVO"
+    echo "Kata abandonada. Las salas que no cerraste no cambian tu nivel."
+}
+
+# ── información ─────────────────────────────────────────────────────────────
+cmd_estado() {
+    estado_init
+    local h id titulo nivel prox rep marca debidos=0
+    h=$(hoy)
+    echo "${B}Mapa de átomos${N} ${D}(hoy: $h)${N}"
+    while read -r id; do
+        titulo=$(atomo_meta "$id" ATOMO_TITULO)
+        nivel=$(jqr --arg id "$id" '.atomos[$id].nivel // 0')
+        prox=$(jqr --arg id "$id" '.atomos[$id].proximo // ""')
+        rep=$(jqr --arg id "$id" '.atomos[$id].repeticiones // 0')
+        local faltan; faltan=$(atomo_faltan "$id")
+        if [ -n "$faltan" ]; then marca="${A}⚠ falta instalar: $faltan ($(atomo_meta "$id" ATOMO_INSTALAR))${N}"
+        elif [ -z "$prox" ] && ! desbloqueado "$id"; then marca="${D}🔒 falta su lección en el Aula${N}"
+        elif [ -z "$prox" ]; then marca="${C}nuevo · desbloqueado${N}"
+        elif [[ ! "$prox" > "$h" ]]; then marca="${A}repasar hoy${N}"; debidos=$((debidos + 1))
+        else marca="${D}próximo: $prox${N}"
+        fi
+        printf '  %s %d/5  %-34s %-3s rep  %s\n' "$(barra "$nivel")" "$nivel" "$titulo" "$rep" "$marca"
+    done < <(atomos_orden)
+    echo
+    if [ "$(jqr '.kata != null and (.kata.fin | not)')" = true ]; then
+        echo "Kata en curso: sala $(( $(jqr '.kata.pos') + 1 ))/$(jqr '.kata.cola | length') ($(sala_campo atomo), $(sala_campo estado))"
+    else
+        echo "Átomos para repasar hoy: $debidos · empezá con: rogue kata"
+    fi
+    echo "${D}Katas completadas: $(jqr '[.katas[] | select(.abandonada | not)] | length')${N}"
+}
+
+# historial [--sala|--kata|--todo] → comandos que tipeaste (requiere el hook de install.sh)
+cmd_historial() {
+    estado_init
+    [ -s "$LOG" ] || { echo "Todavía no hay comandos registrados en $LOG (¿corriste install.sh y abriste una terminal nueva?)"; return; }
+    local desde=0
+    case ${1:---sala} in
+        --sala) desde=$(jqr '.kata.sala.inicio // 0') ;;
+        --kata) desde=$(jqr '.kata.inicio // 0') ;;
+        --todo) desde=0 ;;
+        *) die "uso: rogue historial [--sala|--kata|--todo]" ;;
+    esac
+    local t rc cwd cmd
+    while IFS=$'\t' read -r t rc cwd cmd; do
+        [[ "$t" =~ ^[0-9]+$ ]] && (( t >= desde )) || continue
+        printf '%(%H:%M:%S)T  rc=%-3s %s$ %s\n' "$t" "$rc" "${cwd/#$HOME/\~}" "$cmd"
+    done < "$LOG"
+}
+
+# banderas [comando] → qué opciones del catálogo ya usaste en la práctica
+cmd_banderas() {
+    estado_init
+    [ -s "$LOG" ] || echo "${D}(todavía no hay historial: el mapa sale vacío)${N}"
+    _cobertura "${1:-}" mapa 0
+}
+
+# _cobertura FILTRO MODO DESDE → MODO=mapa: el mapa con barras; MODO=tsv: una línea por bandera
+# del catálogo (comando, bandera, 1/0 usada, tiene-regex 1/0, descripción). DESDE: epoch mínimo
+# de las líneas del historial que cuentan.
+_cobertura() {
+    local filtro=$1 modo=$2 desde=${3:-0}
+    awk -F'\t' -v filtro="$filtro" -v modo="$modo" -v desde="$desde" -v V="$V" -v D="$D" -v N="$N" -v B="$B" '
+    FNR == NR {                       # catálogo: comando, bandera, regex, descripción
+        if ($0 ~ /^#/ || NF < 4) next
+        k = $1 SUBSEP $2
+        cmds[$1] = 1; orden[$1, ++n[$1]] = $2; desc[k] = $4
+        if ($3 != "-") rx[k] = $3
+        next
+    }
+    {                                 # historial: epoch, rc, cwd, comando
+        if ($1 + 0 < desde + 0) next
+        linea = $4
+        # las entradas con regex cuentan solo si la línea usa ese comando (salvo "bash": operadores del shell)
+        for (k in rx) {
+            split(k, p, SUBSEP)
+            if ((p[1] == "bash" || linea ~ ("(^|[|;&( ])" p[1] " ")) && linea ~ rx[k]) usado[k] = 1
+        }
+        gsub(/\|\||&&|;/, "|", linea)
+        nseg = split(linea, seg, "|")
+        for (s = 1; s <= nseg; s++) {
+            nt = split(seg[s], t, /[ \t]+/); i = 1
+            while (i <= nt && (t[i] == "" || t[i] == "sudo" || t[i] ~ /^[A-Za-z_]+=/)) i++
+            if (i > nt) continue
+            c = t[i]; sub(/.*\//, "", c)
+            if (!(c in cmds)) continue
+            for (j = i + 1; j <= nt; j++) {
+                tok = t[j]; gsub(/^["\047]|["\047]$/, "", tok)
+                if (tok ~ /^--/) { sub(/=.*/, "", tok); if ((c SUBSEP tok) in desc) usado[c, tok] = 1; continue }
+                if (tok !~ /^-/) {
+                    # subcomandos y palabras del catálogo (apt update, systemctl status, ps aux)
+                    if ((c SUBSEP tok) in desc) { usado[c, tok] = 1; continue }
+                    if (c == "tar" && j == i + 1 && tok ~ /^[a-zA-Z]+$/) tok = "-" tok; else continue
+                }
+                if ((c SUBSEP tok) in desc) { usado[c, tok] = 1; continue }
+                if (c == "find") continue
+                for (q = 2; q <= length(tok); q++) {
+                    ch = substr(tok, q, 1)
+                    if (ch !~ /[A-Za-z0-9]/) break
+                    if ((c SUBSEP "-" ch) in desc) usado[c, "-" ch] = 1
+                }
+            }
+        }
+    }
+    END {
+        if (modo == "tsv") {
+            for (c in cmds) {
+                if (filtro != "" && c != filtro) continue
+                for (k = 1; k <= n[c]; k++) {
+                    b = orden[c, k]
+                    printf "%s\t%s\t%d\t%d\t%s\n", c, b, ((c SUBSEP b) in usado), ((c SUBSEP b) in rx), desc[c, b]
+                }
+            }
+            exit
+        }
+        for (c in cmds) {
+            if (filtro != "" && c != filtro) continue
+            tot = n[c]; u = 0
+            for (i = 1; i <= tot; i++) if ((c SUBSEP orden[c, i]) in usado) u++
+            bar = ""; w = 20; f = int(u * w / tot + 0.5)
+            for (i = 1; i <= w; i++) bar = bar (i <= f ? "█" : "░")
+            linea_c[c] = sprintf("%s%-8s%s %s %2d/%-2d", B, c, N, bar, u, tot)
+            lista[++m] = c
+        }
+        # orden alfabético
+        for (i = 1; i <= m; i++) for (j = i + 1; j <= m; j++) if (lista[j] < lista[i]) { x = lista[i]; lista[i] = lista[j]; lista[j] = x }
+        for (i = 1; i <= m; i++) {
+            c = lista[i]; print linea_c[c]
+            if (filtro == "") continue
+            for (k = 1; k <= n[c]; k++) {
+                b = orden[c, k]
+                if ((c SUBSEP b) in usado) printf "   %s✔ %-14s%s %s\n", V, b, N, desc[c, b]
+                else printf "   %s· %-14s %s%s\n", D, b, desc[c, b], N
+            }
+        }
+        if (filtro == "") print D "Detalle de un comando: rogue banderas <comando>" N
+    }' "$ROOT_CATALOGO" "${LOG:-/dev/null}" 2>/dev/null
+}
+ROOT_CATALOGO=$ROGUE_ROOT/banderas/catalogo.tsv
+
+# dm → material para el Dungeon Master, solo con la sala cerrada (si no, sería spoiler)
+cmd_dm() {
+    requiere_sala
+    [ "$(sala_campo estado)" = abierta ] && die "rogue dm es material para DESPUÉS de cerrar la sala (antes sería spoiler)"
+    local id nivel semilla
+    id=$(sala_campo atomo); nivel=$(sala_campo nivel); semilla=$(sala_campo semilla)
+    echo "## Sala"
+    jqr '.kata.resultados[-1] | "átomo: \(.atomo) · resultado: \(.resultado) · \(.segundos)s · pista máx: \(.pista) · checks: \(.checks) · nivel \(.nivel_antes)→\(.nivel_despues)\(if .cuenta then "" else " (práctica)" end)\nvariante: \(.variante)"'
+    echo "objetivo: $(mmss "$(tiempo_obj "$id" "$nivel")")"
+    echo
+    echo "## Comandos que tipeó en esta sala"
+    cmd_historial --sala
+    echo
+    echo "## Conceptos, banderas y trampas"
+    en_atomo "$id" "$nivel" "$semilla" despues
+    echo
+    echo "## Preguntas de \"por qué\" (elegí una)"
+    en_atomo "$id" "$nivel" "$semilla" preguntas
+}
+
+# ── modos extra: cazar e inverso (no tocan el repaso espaciado) ─────────────
+INVERSO=${ROGUE_INVERSO:-$HOME/rogue/inverso}
+CAZA_SEG=${ROGUE_CAZA_SEG:-180}
+_kata_en_curso() { [ "$(jqr '.kata != null and (.kata.fin | not)')" = true ]; }
+_soltar_activo() { _kata_en_curso || [ -n "$(jqr '.caza.cmd // empty')" ] || rm -f "$ACTIVO"; }
+
+# cazar [check|rendirse] → una bandera que nunca usaste: leela en man y usala, en 3 minutos
+cmd_cazar() {
+    estado_init
+    case ${1:-} in
+        "") _cazar_nueva ;;
+        check|listo) _cazar_check ;;
+        rendirse|ver) _cazar_rendirse ;;
+        *) die "uso: rogue cazar [check|rendirse]" ;;
+    esac
+}
+_cazar_mostrar() {
+    local c b t
+    c=$(jqr '.caza.cmd'); b=$(jqr '.caza.bandera'); t=$(jqr '.caza.inicio')
+    echo "${B}🎯 Presa: ${C}$c $b${N}  ${D}(en tu historial no aparece nunca)${N}"
+    echo "Tenés $(mmss "$CAZA_SEG") para:"
+    echo "  1. leer qué hace:   man $c   →   /$b"
+    echo "  2. usarla en un comando de verdad, en cualquier carpeta (con esta terminal o con otra)"
+    echo "${D}Lleva $(mmss $(( $(ahora) - t ))). Cuando la hayas usado: rogue cazar check · si no la encontrás: rogue cazar rendirse${N}"
+}
+_cazar_nueva() {
+    if [ -n "$(jqr '.caza.cmd // empty')" ]; then echo "${D}Ya tenés una presa en curso:${N}"; _cazar_mostrar; return; fi
+    local tsv conocidos linea
+    tsv=$(_cobertura "" tsv 0)
+    # se caza en territorio conocido: comandos de los que ya usaste alguna bandera
+    conocidos=$(awk -F'\t' '$3 == 1 {print $1}' <<< "$tsv" | sort -u)
+    local -a cands
+    mapfile -t cands < <(awk -F'\t' 'NR == FNR {k[$1] = 1; next} $3 == 0 && $4 == 0 && ($1 in k)' <(printf '%s\n' "$conocidos") - <<< "$tsv")
+    [ ${#cands[@]} -gt 0 ] || mapfile -t cands < <(awk -F'\t' '$3 == 0 && $4 == 0' <<< "$tsv")
+    [ ${#cands[@]} -gt 0 ] || { echo "No queda ninguna bandera del catálogo sin usar. ¡Cazaste todo!"; return 0; }
+    linea=${cands[$(( ${SRANDOM:-$RANDOM} % ${#cands[@]} ))]}
+    local c b d; IFS=$'\t' read -r c b _ _ d <<< "$linea"
+    jqw --arg c "$c" --arg b "$b" --arg d "$d" --argjson t "$(ahora)" '.caza = {cmd:$c, bandera:$b, desc:$d, inicio:$t}'
+    : > "$ACTIVO"
+    _cazar_mostrar
+}
+_cazar_cerrar() {   # cazada(true/false) segundos
+    jqw --arg f "$(hoy)" --argjson ok "$1" --argjson s "$2" --argjson lim "$CAZA_SEG" \
+        '.cazas = ((.cazas // []) + [{fecha:$f, cmd:.caza.cmd, bandera:.caza.bandera, cazada:$ok, segundos:$s, a_tiempo:($ok and $s <= $lim)}]) | .caza = null'
+    _soltar_activo
+}
+_cazar_check() {
+    [ -n "$(jqr '.caza.cmd // empty')" ] || die "no hay ninguna presa: empezá con rogue cazar"
+    local c b d t s usada
+    c=$(jqr '.caza.cmd'); b=$(jqr '.caza.bandera'); d=$(jqr '.caza.desc'); t=$(jqr '.caza.inicio')
+    s=$(( $(ahora) - t ))
+    usada=$(_cobertura "$c" tsv "$t" | awk -F'\t' -v b="$b" '$2 == b {print $3}')
+    if [ "${usada:-0}" != 1 ]; then
+        echo "${A}Todavía no veo $c $b en tu historial${N} (desde las $(printf '%(%H:%M)T' "$t"), lleva $(mmss "$s"))."
+        echo "${D}¿La usaste en una terminal con el hook de install.sh? Probá de nuevo: rogue cazar check${N}"
+        return 1
+    fi
+    if (( s <= CAZA_SEG )); then echo "${V}${B}🎯 ¡Cazada!${N} ${V}en $(mmss "$s")${N}"
+    else echo "${A}🎯 Cazada, pero tarde:${N} $(mmss "$s") (el tiempo era $(mmss "$CAZA_SEG"))"; fi
+    echo "Lo que tipeaste:"
+    awk -F'\t' -v t="$t" -v c="$c" '$1 >= t && $4 ~ ("(^|[|;&( ])" c "( |$)") {print "  $ " $4}' "$LOG" | tail -n 5
+    echo "${D}Según el catálogo: $b → $d${N}"
+    _cazar_cerrar true "$s"
+}
+_cazar_rendirse() {
+    [ -n "$(jqr '.caza.cmd // empty')" ] || die "no hay ninguna presa: empezá con rogue cazar"
+    local c b d t
+    c=$(jqr '.caza.cmd'); b=$(jqr '.caza.bandera'); d=$(jqr '.caza.desc'); t=$(jqr '.caza.inicio')
+    echo "${B}$c $b${N}: $d"
+    [[ $b == -* ]] && { echo; echo "${D}Del manual:${N}"; man_opcion "$c" "$b" 8; }
+    echo "${D}Usala igual una vez: escribirla con las manos cuenta.${N}"
+    _cazar_cerrar false $(( $(ahora) - t ))
+}
+
+# inverso [check|rendirse|otro] → ves una salida y escribís un comando que la produzca
+cmd_inverso() {
+    estado_init
+    case ${1:-} in
+        "") _inverso_nuevo ;;
+        check|listo) _inverso_check ;;
+        rendirse|ver) _inverso_rendirse ;;
+        otro|saltar) [ -n "$(jqr '.inverso.id // empty')" ] && _inverso_cerrar false; _inverso_nuevo ;;
+        *) die "uso: rogue inverso [check|rendirse|otro]" ;;
+    esac
+}
+_inverso_esperado() { printf '%s' "$ROGUE_HOME/inverso.esperado"; }
+_inverso_mostrar() {
+    local tema; tema=$(jqr '.inverso.tema')
+    echo "${B}🔁 Reto inverso${N} ${D}· $tema${N}"
+    echo "En ${C}${INVERSO/#$HOME/\~}${N} hay:"
+    ( cd "$INVERSO" && find . -mindepth 1 -not -name respuesta.sh | sed 's|^\./||' | sort | sed 's/^/   /' )
+    echo
+    echo "Escribí en ${C}respuesta.sh${N} (en esa carpeta) un comando —o una tubería— que, corrido ahí,"
+    echo "imprima EXACTAMENTE esto:"
+    echo
+    sed 's/^/   │ /' "$(_inverso_esperado)"
+    echo
+    echo "${D}Cuando esté: rogue inverso check · una solución: rogue inverso rendirse · otro: rogue inverso otro${N}"
+}
+_inverso_nuevo() {
+    if [ -n "$(jqr '.inverso.id // empty')" ]; then echo "${D}Ya tenés un reto en curso:${N}"; _inverso_mostrar; return; fi
+    # shellcheck source=../desafios/inverso.sh
+    source "$ROGUE_ROOT/desafios/inverso.sh"
+    local -a ok=(); local id a
+    for id in "${INV_LISTA[@]}"; do
+        a=${INV_ATOMO[$id]}
+        { desbloqueado "$a" || [ -n "$(jqr --arg a "$a" '.atomos[$a].proximo // empty')" ]; } && ok+=("$id")
+    done
+    if [ ${#ok[@]} -eq 0 ]; then
+        echo "Todavía no hay retos inversos para vos: aparecen con las lecciones de find, grep, sort, cut, sed,"
+        echo "awk y diff (aula mapa)."
+        return 0
+    fi
+    local semilla=$(( ${SRANDOM:-$RANDOM$$} % 1000000000 ))
+    id=${ok[$(( semilla % ${#ok[@]} ))]}
+    [ -n "${ROGUE_INVERSO_ID:-}" ] && id=$ROGUE_INVERSO_ID   # solo para pruebas
+    case "$INVERSO" in "$HOME"/?*|/tmp/?*) ;; *) die "por seguridad, la carpeta del inverso tiene que estar en \$HOME o /tmp" ;; esac
+    mkdir -p "$INVERSO"; chmod -R u+rwX "$INVERSO" 2>/dev/null
+    find "$INVERSO" -mindepth 1 -delete 2>/dev/null || die "no pude vaciar $INVERSO"
+    local datos ref tema tmp
+    datos=$( cd "$INVERSO" && source "$ROGUE_ROOT/desafios/inverso.sh" && RANDOM=$semilla && "inv_$id" >/dev/null 2>&1 && printf '%s\x1f%s' "$INV_REF" "$INV_TEMA" )
+    IFS=$'\x1f' read -r -d '' ref tema <<< "$datos"; tema=${tema%$'\n'}
+    [ -n "$ref" ] || die "no pude armar el reto $id"
+    tmp=$(mktemp -d); cp -a "$INVERSO/." "$tmp/"
+    ( cd "$tmp" && timeout 10 bash -c "$ref" ) > "$(_inverso_esperado)" 2>/dev/null
+    rm -rf "$tmp"
+    jqw --arg id "$id" --arg r "$ref" --arg tm "$tema" --argjson s "$semilla" --argjson t "$(ahora)" \
+        '.inverso = {id:$id, semilla:$s, inicio:$t, ref:$r, tema:$tm}'
+    _inverso_mostrar
+}
+_inverso_cerrar() {   # resuelto(true/false)
+    jqw --arg f "$(hoy)" --argjson ok "$1" --argjson ahora "$(ahora)" \
+        '.inversos = ((.inversos // []) + [{fecha:$f, id:.inverso.id, resuelto:$ok, segundos:($ahora - .inverso.inicio)}]) | .inverso = null'
+}
+_inverso_check() {
+    [ -n "$(jqr '.inverso.id // empty')" ] || die "no hay ningún reto: empezá con rogue inverso"
+    [ -s "$INVERSO/respuesta.sh" ] || die "falta $INVERSO/respuesta.sh (con tu comando adentro)"
+    local tmp got esp
+    tmp=$(mktemp -d); cp -a "$INVERSO/." "$tmp/"
+    got=$( cd "$tmp" && timeout 10 bash respuesta.sh 2>/dev/null; printf x ); got=${got%x}
+    rm -rf "$tmp"
+    esp=$(cat "$(_inverso_esperado)"; printf x); esp=${esp%x}
+    if [ "$got" = "$esp" ]; then
+        echo "${V}${B}✔ Exacto.${N} Tu comando:"
+        sed 's/^/   $ /' "$INVERSO/respuesta.sh"
+        echo "${D}La de referencia: $(jqr '.inverso.ref')${N}"
+        _inverso_cerrar true
+        return 0
+    fi
+    local ne nf n1
+    ne=$(printf '%s' "$esp" | grep -c ''); nf=$(printf '%s' "$got" | grep -c '')
+    echo "${A}✘ Todavía no.${N} Esperado: $ne líneas · tu comando: $nf líneas."
+    n1=$(diff <(printf '%s' "$esp") <(printf '%s' "$got") | grep -m1 -oE '^[0-9]+')
+    if [ -n "$n1" ]; then
+        echo "  primera diferencia, en la línea $n1:"
+        echo "    esperado:   $(printf '%s\n' "$esp" | sed -n "${n1}p")"
+        echo "    el tuyo:    $(printf '%s\n' "$got" | sed -n "${n1}p")"
+    fi
+    return 1
+}
+_inverso_rendirse() {
+    [ -n "$(jqr '.inverso.id // empty')" ] || die "no hay ningún reto: empezá con rogue inverso"
+    echo "Una forma de hacerlo:"
+    echo "   $ $(jqr '.inverso.ref')"
+    echo "${D}Corréla igual en ${INVERSO/#$HOME/\~} y mirá la salida: tipearla cuenta. Otro reto: rogue inverso${N}"
+    _inverso_cerrar false
+}
+
+cmd_ayuda() {
+    cat <<EOF
+${B}rogue${N} — mazmorra procedural para automatizar Linux
+
+  rogue kata            arma la kata de hoy (o retoma la que está en curso)
+  rogue consigna        vuelve a mostrar la consigna de la sala actual
+  rogue check           verifica la sala
+  rogue pista [1-3]     ayuda escalonada (1 pregunta · 2 dónde leer en man · 3 el párrafo de man)
+  rogue rendirse        muestra la solución; el átomo vuelve a nivel 0
+  rogue siguiente       pasa a la próxima sala (cuando la actual está cerrada)
+  rogue abandonar       cierra la kata de hoy sin terminarla
+  rogue estado          nivel y próximo repaso de cada átomo
+  rogue banderas [cmd]  qué opciones de cada comando usaste de verdad
+  rogue historial [--sala|--kata|--todo]  los comandos que tipeaste
+  rogue dm              el "después" de una sala cerrada: conceptos, banderas, trampas y preguntas
+
+Modos extra (no cambian tu repaso):
+  rogue cazar [check|rendirse]       una bandera que nunca usaste: leela en man y usala (3 minutos)
+  rogue inverso [check|rendirse|otro]  ves una salida y escribís el comando que la produce
+
+La sala está en ${SALA/#$HOME/\~}. Tu progreso: $ESTADO
+EOF
+}
+
+main() {
+    local cmd=${1:-ayuda}; shift || true
+    case $cmd in
+        kata) cmd_kata "$@" ;;
+        consigna|sala) cmd_consigna ;;
+        check|verificar) cmd_check ;;
+        pista) cmd_pista "$@" ;;
+        rendirse) cmd_rendirse ;;
+        siguiente) cmd_siguiente ;;
+        abandonar) cmd_abandonar ;;
+        estado) cmd_estado ;;
+        banderas) cmd_banderas "$@" ;;
+        historial) cmd_historial "$@" ;;
+        cazar) cmd_cazar "$@" ;;
+        inverso) cmd_inverso "$@" ;;
+        dm) cmd_dm ;;
+        ayuda|help|-h|--help) cmd_ayuda ;;
+        *) die "comando desconocido: $cmd (probá: rogue ayuda)" ;;
+    esac
+}
+
+[[ "${BASH_SOURCE[0]}" == "$0" ]] && main "$@"

@@ -1,0 +1,54 @@
+# Orden en que aparecen los átomos nuevos (uno por línea = atomos/<id>.sh).
+# El motor presenta como máximo ROGUE_NUEVOS (3) átomos nuevos por día.
+# Acto 0 · orientarse: moverse, mirar archivos, buscar ayuda y el mapa de carpetas
+primeros-pasos
+ver-archivos
+buscar-ayuda
+mas-ayuda
+fhs
+# Acto I · archivos y flujos
+comodines
+crear-copiar
+enlaces
+find-tamano
+flujos-redireccion
+tee-entrada
+tar-empaquetar
+integridad-sha256
+diff-parche
+# Acto II · texto y datos
+grep
+grep-regex
+sort-uniq
+cut-tr
+sed-edicion
+awk-campos
+awk-cuentas
+binarios
+# Acto II½ · automatizar (sin root)
+entorno
+scripts
+bucles
+cron
+git
+vim
+# Acto III · identidad y permisos (sin root)
+permisos
+umask-grupos
+bits-especiales
+acl
+usuarios-grupos
+# Acto IV · el sistema (sin root)
+fhs-sistema
+procesos
+systemd
+paquetes
+red
+discos
+# Acto V · con root, en el contenedor lab (LXD)
+lxd
+cuentas
+duenos
+sudoers
+docker
+ssh

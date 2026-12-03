@@ -1,0 +1,4 @@
+# progreso y bitácora de quien estudia: quedan en su máquina
+progreso/*.json
+bitacora/2*.md
+*.tmp
