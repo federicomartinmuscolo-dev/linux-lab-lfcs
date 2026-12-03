@@ -57,3 +57,5 @@ sshd
 firewall
 kernel-red
 hora-limites
+# Acto VII · el almacenamiento (con sudo, en el disco de práctica de tu VM)
+almacenamiento

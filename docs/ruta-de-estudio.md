@@ -4,7 +4,7 @@ Esta guía es para el día a día: cómo arrancar, cómo es una sesión de estud
 
 ## Antes de empezar
 
-- Tené la VM lista y el lab instalado (`aula mapa` muestra las 106 lecciones).
+- Tené la VM lista y el lab instalado (`aula mapa` muestra las 109 lecciones).
 - Trabajá con **dos terminales** abiertas en la VM (dos pestañas por SSH): en una leés la teoría y los resultados (`aula …`, `rogue …`), y en la otra resolvés (`cd ~/aula/sandbox` o `cd ~/rogue/sala`). Así no perdés el enunciado de vista.
 - Tené a mano un cuaderno, o usá la bitácora del lab (`aula bitacora`).
 
@@ -89,7 +89,8 @@ Los números de lección son los de `aula mapa`. Las duraciones son orientativas
 | **Acto IV · el sistema** | semanas 11–14 | 70–86: `/proc`, `/dev`, `findmnt`, procesos, systemd, paquetes, red, discos | ídem |
 | **Acto V · con root** | semanas 14–17 | 87–98: LXD, cuentas, dueños, sudoers, Docker y ssh, en el contenedor `lab` | ídem |
 | **Acto VI · el servidor** | semanas 17–19 | 99–106: el servidor ssh (`sshd_config.d`, el puerto, quién entra), el firewall (`ufw` y `nftables`), `sysctl` y el NAT, la hora y los límites, en `lab` | ídem |
-| **Lo que falta del temario** | después | montar de verdad, LVM, swap, NFS, módulos del kernel… (ver la sección "Cobertura de la LFCS" del README) | — |
+| **Acto VII · el almacenamiento** | semanas 19–20 | 107–109: un disco de verdad (particiones, `fstab` con UUID y `nofail`), swap y LVM, con `sudo` en el disco de práctica (README, 2.8) | su desafío en nivel ≥ 3 |
+| **Lo que falta del temario** | después | netplan, NFS, nginx, módulos del kernel, AppArmor, openssl… (ver la sección "Cobertura de la LFCS" del README) | — |
 | **Simulacros** | al final | tareas cronometradas como las del examen, sobre una VM limpia | resolver 3 simulacros seguidos con 75 % o más |
 
 Los actos 0 a IV son **sin root**: lo que en un servidor pide `sudo` (useradd, apt install, ip addr add, mount) lo escribís en un script y el lab lo revisa simulado; systemd lo practicás con tu instancia de usuario (`systemctl --user`). Los actos V y VI son con root de verdad, adentro de un contenedor LXD que armás en la lección de LXD: cada lección y cada sala empiezan volviendo a su snapshot `limpio`, así que romper no cuesta nada.

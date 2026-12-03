@@ -111,3 +111,7 @@ sysctl
 nat
 hora
 limites
+# Acto VII · el almacenamiento (con sudo, en el disco de práctica de tu VM)
+montar
+swap
+lvm

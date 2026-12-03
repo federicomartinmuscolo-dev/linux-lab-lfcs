@@ -337,3 +337,145 @@ docker_falta() {
     lxc info "$DOCKER" >/dev/null 2>&1 || { echo "el contenedor $DOCKER (hacé la lección docker)"; return; }
     lxc exec "$DOCKER" -- bash -c 'command -v docker' >/dev/null 2>&1 || echo "docker adentro de $DOCKER"
 }
+
+# ── el disco de práctica (Acto VII) ─────────────────────────────────────────
+# El almacenamiento de verdad (particiones, fstab, swap, LVM) se practica en tu VM, con sudo, sobre un
+# SEGUNDO disco que no tiene nada tuyo (en VMware: Add → Hard Disk). Se elige una vez con
+# `aula disco /dev/sdX` (tiene que estar vacío) y queda en ~/.rogue/disco. Las pruebas usan LAB_DISCO
+# (una imagen en /tmp, con losetup). Todo lo destructivo pasa antes por disco_problema: nunca toca un
+# disco que tenga / o /boot, ni uno con algo montado fuera de /mnt/practica.
+PRACTICA=/mnt/practica
+disco_elegido() { if [ -n "${LAB_DISCO:-}" ]; then printf '%s' "$LAB_DISCO"; else cat "$ROGUE_HOME/disco" 2>/dev/null; fi; }
+# disco_parte DISCO N → el nombre de la partición N (sdb → sdb1; nvme0n2 y loop3 → nvme0n2p1, loop3p1)
+disco_parte() { case $1 in *[0-9]) printf '%sp%s' "$1" "$2" ;; *) printf '%s%s' "$1" "$2" ;; esac; }
+# disco_vars → DISCO y sus particiones DISCO1…DISCO4 (las soluciones y los verificadores las usan)
+disco_vars() {
+    DISCO=$(disco_elegido); DISCO1=""; DISCO2=""; DISCO3=""; DISCO4=""
+    if [ -n "$DISCO" ]; then
+        DISCO1=$(disco_parte "$DISCO" 1); DISCO2=$(disco_parte "$DISCO" 2)
+        DISCO3=$(disco_parte "$DISCO" 3); DISCO4=$(disco_parte "$DISCO" 4)
+    fi
+    export DISCO DISCO1 DISCO2 DISCO3 DISCO4 PRACTICA
+}
+# disco_arbol DISCO → el disco, sus particiones y lo que haya encima (LVM), una ruta por línea
+disco_arbol() { lsblk -nrpo NAME "$1" 2>/dev/null; }
+# disco_problema DISCO → por qué ese disco NO se puede usar para practicar (vacío si se puede)
+disco_problema() {
+    local d=$1 t m s src tgt arbol
+    [ -n "$d" ] || { echo "no elegiste el disco de práctica (aula disco)"; return; }
+    [ -b "$d" ] || { echo "$d no es un disco"; return; }
+    t=$(lsblk -dno TYPE "$d" 2>/dev/null)
+    case $t in disk|loop) ;; *) echo "$d es '$t', no un disco entero"; return ;; esac
+    # un loop solo si es una imagen de prueba (pruebas/con-disco.sh): los demás son de snap o de LXD
+    if [ "$t" = loop ]; then
+        case $(losetup -nO BACK-FILE "$d" 2>/dev/null | sed 's/ *$//') in
+            /tmp/disco-qa.*) ;;
+            *) echo "$d es un disco de mentira de otro programa (snap, LXD…): ese no"; return ;;
+        esac
+    fi
+    # ¿está en el camino de / o de /boot? (lsblk -s va del sistema de archivos hacia sus discos)
+    for m in / /boot /boot/efi; do
+        s=$(findmnt -no SOURCE "$m" 2>/dev/null); [ -n "$s" ] || continue
+        if lsblk -nsrpo NAME "$s" 2>/dev/null | grep -qx "$d"; then echo "$d tiene el sistema ($m): ese no"; return; fi
+    done
+    # ¿algo montado de este disco fuera de /mnt/practica?
+    arbol=$(disco_arbol "$d")
+    while read -r tgt src; do
+        grep -qx "$src" <<< "$arbol" || continue
+        case $tgt in "$PRACTICA"|"$PRACTICA"/*) ;; *) echo "$d tiene algo montado en $tgt: ese no"; return ;; esac
+    done < <(findmnt -rno TARGET,SOURCE 2>/dev/null)
+    return 0
+}
+disco_falta() {
+    local d p; d=$(disco_elegido)
+    [ -n "$d" ] || { echo "el disco de práctica"; return; }
+    p=$(disco_problema "$d"); [ -z "$p" ] || echo "el disco de práctica ($p)"
+}
+
+# disco_limpiar → deja el disco de práctica vacío, como recién agregado (con sudo). Saca su swap, lo
+# desmonta, borra su LVM y sus firmas, y saca de /etc/fstab SOLO las líneas de este disco o de
+# /mnt/practica (antes guarda /etc/fstab.aula-respaldo).
+disco_limpiar() {
+    local d p arbol partes ids vgs="" s m part vg pv ajeno
+    d=$(disco_elegido); p=$(disco_problema "$d")
+    [ -z "$p" ] || { echo "no limpio el disco: $p" >&2; return 1; }
+    arbol=$(disco_arbol "$d")
+    partes=$(lsblk -nrpo NAME,TYPE "$d" 2>/dev/null | awk '$2 == "part" {print $1}')
+    # lo que identifica al disco en fstab: UUID, LABEL y PARTUUID de todo el árbol, y los grupos de LVM
+    ids=$(lsblk -nrpo UUID,LABEL,PARTUUID "$d" 2>/dev/null | tr ' ' '\n' | sed '/^$/d')
+    # los grupos de LVM de SUS particiones (sin particiones, no se le pregunta nada a pvs: sin
+    # argumentos listaría los del sistema). Y solo los grupos que viven ENTEROS en este disco.
+    if [ -n "$partes" ]; then
+        for vg in $(sudo pvs --noheadings -o vg_name $partes 2>/dev/null | tr -d ' ' | sed '/^$/d' | sort -u); do
+            ajeno=0
+            for pv in $(sudo pvs --noheadings -o pv_name -S "vg_name=$vg" 2>/dev/null); do
+                grep -qx "$pv" <<< "$arbol" || ajeno=1
+            done
+            [ "$ajeno" = 0 ] && vgs+="$vg"$'\n'
+        done
+    fi
+    # 1. la swap: archivos en /mnt/practica y particiones del disco
+    while read -r s; do
+        case $s in "$PRACTICA"/*) sudo swapoff "$s" ;; *) grep -qx "$s" <<< "$arbol" && sudo swapoff "$s" ;; esac
+    done < <(swapon --show=NAME --noheadings 2>/dev/null)
+    # 2. lo montado: /mnt/practica y lo del disco, de adentro hacia afuera
+    while read -r m; do sudo umount -l "$m"; done < <(findmnt -rno TARGET,SOURCE 2>/dev/null | while read -r m s; do
+        case $m in "$PRACTICA"|"$PRACTICA"/*) echo "$m" ;; *) grep -qx "$s" <<< "$arbol" && echo "$m" ;; esac; done | sort -r)
+    # 3. LVM
+    for vg in $vgs; do sudo vgchange -an "$vg"; sudo vgremove -ff -y "$vg"; done
+    for part in $partes; do sudo pvremove -ff -y "$part" 2>/dev/null; done
+    # 4. /etc/fstab: fuera las líneas de este disco y las de /mnt/practica (las listas van por el
+    #    entorno: mawk no acepta saltos de línea en -v)
+    sudo cp /etc/fstab /etc/fstab.aula-respaldo
+    IDS="$ids" DEVS="$arbol" VGS="$vgs" PR="$PRACTICA" awk '
+        BEGIN { n = split(ENVIRON["IDS"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") id[a[i]] = 1
+                n = split(ENVIRON["DEVS"], a, "\n"); for (i = 1; i <= n; i++) if (a[i] != "") dev[a[i]] = 1
+                nv = split(ENVIRON["VGS"], vg, "\n"); pr = ENVIRON["PR"] }
+        /^[ \t]*(#|$)/ { print; next }
+        {   src = $1; v = src; sub(/^(UUID|LABEL|PARTUUID)=/, "", v); gsub(/"/, "", v)
+            if ((v in id) || (src in dev)) next
+            if (index($2, pr) == 1 || index(src, pr) == 1) next
+            for (i = 1; i <= nv; i++) if (vg[i] != "" && (index(src, "/dev/" vg[i] "/") == 1 || index(src, "/dev/mapper/" vg[i] "-") == 1)) next
+            print }' /etc/fstab | sudo tee /etc/fstab.aula-nuevo >/dev/null
+    # seguro: si el fstab nuevo perdió la línea de /, no se toca nada
+    if awk '$0 !~ /^[ \t]*#/ && $2 == "/"' /etc/fstab | grep -q . && ! awk '$0 !~ /^[ \t]*#/ && $2 == "/"' /etc/fstab.aula-nuevo | grep -q .; then
+        echo "el fstab nuevo perdió la línea de /: lo dejo como estaba" >&2; sudo rm -f /etc/fstab.aula-nuevo
+    else
+        sudo mv /etc/fstab.aula-nuevo /etc/fstab
+    fi
+    # 5. las firmas y la tabla de particiones
+    for part in $partes; do sudo wipefs -aq "$part"; done
+    sudo wipefs -aq "$d"
+    sudo blockdev --rereadpt "$d" 2>/dev/null || sudo partprobe "$d" 2>/dev/null
+    sudo udevadm settle 2>/dev/null
+    sudo mkdir -p "$PRACTICA"
+    sudo systemctl daemon-reload
+    return 0
+}
+# disco_armar_datos → el final de la parte 1 de almacenamiento: partición 1 (1 GiB, ext4, DATOS)
+# montada en /mnt/practica/datos y en fstab por UUID, con nofail (con sudo)
+disco_armar_datos() {
+    printf 'label: gpt\n,1G\n' | sudo sfdisk -q "$DISCO" || return 1
+    sudo udevadm settle
+    sudo mkfs.ext4 -q -L DATOS "$DISCO1" || return 1
+    sudo mkdir -p "$PRACTICA/datos"
+    echo "UUID=$(sudo blkid -s UUID -o value "$DISCO1") $PRACTICA/datos ext4 defaults,nofail 0 2" | sudo tee -a /etc/fstab >/dev/null
+    sudo systemctl daemon-reload
+    sudo mount "$PRACTICA/datos"
+}
+# disco_armar_swap → el final de la parte 2 (sin el archivo): partición 2 (512 MiB, swap, SWAP),
+# activa y en fstab
+disco_armar_swap() {
+    printf ',512M,S\n' | sudo sfdisk -q --append "$DISCO" || return 1
+    sudo udevadm settle
+    sudo mkswap -L SWAP "$DISCO2" >/dev/null || return 1
+    echo "UUID=$(sudo blkid -s UUID -o value "$DISCO2") none swap sw,nofail 0 0" | sudo tee -a /etc/fstab >/dev/null
+    sudo systemctl daemon-reload
+    sudo swapon "$DISCO2"
+}
+# fstab_de PUNTO → la línea de /etc/fstab con ese punto de montaje (o vacío)
+fstab_de() { awk -v m="$1" '$0 !~ /^[ \t]*#/ && $2 == m' /etc/fstab 2>/dev/null | head -n1; }
+# disco_info DEV COLUMNAS → lo que dice lsblk (sin root), ya actualizado por udev
+disco_info() { udevadm settle 2>/dev/null; lsblk -dno "$2" "$1" 2>/dev/null | sed 's/ *$//'; }
+
+disco_vars

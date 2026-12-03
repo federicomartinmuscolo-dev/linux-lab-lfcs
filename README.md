@@ -16,7 +16,7 @@ Todo pasa en tu terminal, en una máquina virtual que podés romper sin miedo. T
 
 **¿Por qué dos?** Para un tema nuevo, lo que más rinde es ver ejemplos resueltos y practicar con ayuda a mano. Una vez que el tema se entiende, lo que lo fija es recordarlo **sin ayuda**, en variantes distintas y espaciado en el tiempo. El Aula hace lo primero y los Desafíos lo segundo. Y como cada desafío se desbloquea al aprobar su lección, nunca te toca algo que no estudiaste.
 
-**Un camino progresivo.** Las lecciones van en orden y ninguna usa un comando que no se haya enseñado antes. Si un texto nombra algo de más adelante, te dice dónde se ve ("lo vas a ver en la lección de permisos"). Un control automático (`pruebas/progresion.sh`) lo revisa en las 106 lecciones.
+**Un camino progresivo.** Las lecciones van en orden y ninguna usa un comando que no se haya enseñado antes. Si un texto nombra algo de más adelante, te dice dónde se ve ("lo vas a ver en la lección de permisos"). Un control automático (`pruebas/progresion.sh`) lo revisa en las 109 lecciones.
 
 El idioma es castellano rioplatense (con voseo). Los comandos, las páginas de `man` y el examen LFCS están en inglés: el lab te enseña a leerlos.
 
@@ -42,7 +42,7 @@ El idioma es castellano rioplatense (con voseo). Los comandos, las páginas de `
 | | Mínimo | Recomendado |
 | :-- | :-- | :-- |
 | Computadora | 8 GB de RAM y una CPU de 64 bits con la virtualización activada en el BIOS/UEFI (Intel VT-x o AMD-V) | 16 GB de RAM |
-| Espacio libre en disco | 50 GB | 80 GB |
+| Espacio libre en disco | 50 GB (+ 10 GB del disco de práctica del Acto VII) | 80 GB |
 | Programa de virtualización | VMware Workstation Pro (Windows o Linux) o VMware Fusion (Mac) | — |
 | Sistema dentro de la VM | **Ubuntu Server 26.04 LTS** | — |
 | Internet | para instalar, y en algunas lecciones (paquetes, LXD, Docker) | — |
@@ -135,6 +135,22 @@ La consola de VMware anda, pero no deja copiar y pegar con comodidad. Mejor, una
 
 En VMware: **VM → Snapshot → Take Snapshot…**, con el nombre `limpia`. Si algún día rompés la VM entera, volvés a esa foto en un minuto (**VM → Snapshot → Revert to Snapshot**).
 
+### 2.8 Un segundo disco, para practicar almacenamiento (Acto VII)
+
+Las lecciones de almacenamiento (particiones, `/etc/fstab`, swap y LVM) se hacen **de verdad**, con `sudo`, sobre un disco que no tiene nada tuyo y que las lecciones borran y rearman cada vez. No hace falta agregarlo hasta llegar al Acto VII.
+
+1. Con la VM **apagada**: **VM → Settings… → Add… → Hard Disk → SCSI → Create a new virtual disk**.
+2. Tamaño: **10 GB** (alcanza con 4), *Store virtual disk as a single file*. **Finish** y **OK**.
+3. Encendé la VM y mirá los discos: `lsblk`. Aparece uno nuevo, vacío, sin particiones (casi siempre `sdb`; en una VM con discos NVMe, algo como `nvme0n2`).
+4. Elegilo para el lab (te muestra el disco y te pide que escribas su nombre otra vez para confirmar):
+
+   ```bash
+   aula disco            # lista los discos y te dice cuál está elegido
+   aula disco /dev/sdb   # lo elige (tiene que estar vacío, y no puede ser el del sistema)
+   ```
+
+El lab nunca toca un disco que tenga `/` o `/boot`, ni uno con algo montado fuera de `/mnt/practica`. Al preparar cada lección, solo saca de `/etc/fstab` las líneas de ese disco (y antes guarda una copia en `/etc/fstab.aula-respaldo`). Las lecciones te piden que todo lo que agregues a `fstab` lleve `nofail`: así, si algún día sacás el disco, la VM arranca igual.
+
 ## 3. Instalar el lab
 
 Adentro de la VM (por SSH o en la consola):
@@ -199,6 +215,7 @@ Cada lección es una **cápsula**: un solo tema, de 20 a 25 minutos, con como mu
 | `aula bitacora` | crea la bitácora del día, con preguntas sobre lo que hiciste, y la abre en `nano` |
 | `aula pausa` | apaga el registro de comandos hasta que vuelvas |
 | `aula historial` | los comandos que tipeaste en esta lección |
+| `aula disco [/dev/X]` | el disco de práctica del Acto VII: verlo o elegirlo (sección 2.8) |
 | `aula ayuda` | este resumen |
 
 ### El ciclo de una lección
@@ -276,7 +293,7 @@ Los primeros días no hay desafíos: se desbloquean a medida que aprobás leccio
 
 ## 7. Contenido
 
-106 lecciones (511 pasos guiados) y 49 desafíos procedurales, en siete actos. Cada desafío se desbloquea con la última lección de su serie.
+109 lecciones (526 pasos guiados) y 50 desafíos procedurales, en ocho actos. Cada desafío se desbloquea con la última lección de su serie.
 
 | # | Tema | Lecciones, en orden | Desafío |
 | :-- | :-- | :-- | :-- |
@@ -337,18 +354,21 @@ Los primeros días no hay desafíos: se desbloquean a medida que aprobás leccio
 | 47 | Firewall: `ufw` (políticas, abrir a una IP, borrar) y `nftables` (tablas, cadenas, el orden, que dure) | `ufw` · `nftables` | `firewall` |
 | 48 | Kernel y NAT: `sysctl` (ahora y en `sysctl.d`, el último gana), redirección de puertos y `masquerade` con `nft` | `sysctl` · `nat` | `kernel-red` |
 | 49 | Hora y límites: `timedatectl`, las fuentes de `chrony`, `ulimit`, `limits.d` y `LimitNOFILE` de un servicio | `hora` · `limites` | `hora-limites` |
+| **Acto VII** | **El almacenamiento** (con `sudo`, en el disco de práctica de tu VM) | | |
+| 50 | Un disco de verdad: particionar, formatear, montar y `fstab` (UUID, `nofail`), swap (partición y archivo) y LVM (`lvextend -r`) | `montar` · `swap` · `lvm` | `almacenamiento` |
 
 Los actos II½, III y IV se practican **sin root**: lo que en un servidor pide `sudo` (crear cuentas, instalar paquetes, configurar la red, montar) se escribe en un script y el lab lo revisa **simulado**, con esos comandos reemplazados por grabadoras: nada se ejecuta de verdad. systemd se practica con tu instancia de usuario (`systemctl --user`), que tiene las mismas reglas que la del sistema.
 
 El **Acto V** es con root de verdad, adentro de un contenedor LXD llamado `lab` (lo armás en la lección de LXD): ahí sos root, y cada lección y cada sala empiezan volviendo a su snapshot `limpio`, así que podés romper sin miedo. Docker va en otro contenedor LXD, `docker`. El **Acto VI** sigue en `lab`: configurar un servidor como en el examen (el servidor ssh, el firewall, los parámetros del kernel, el NAT, la hora y los límites), y cada verificador prueba de verdad, con conexiones desde tu VM.
 
+El **Acto VII** se hace en tu VM, con `sudo`, sobre el disco de práctica (sección 2.8): particionar, formatear, montar, `fstab`, swap y LVM de verdad. Cada lección y cada sala lo dejan vacío (o con el LVM de partida) antes de empezar.
+
 ## 8. Cobertura de la LFCS
 
 El examen LFCS es práctico: resolvés tareas en servidores reales, con la documentación del sistema como única ayuda. Sus dominios son *Operations & Deployment*, *Networking*, *Storage*, *Essential Commands* y *Users & Groups* (los porcentajes y el temario exacto están en la página oficial de la Linux Foundation, y cambian cada tanto).
 
-Hoy el lab cubre la base de todos los dominios: comandos esenciales, archivos y texto, scripts, permisos y ACL, cuentas y sudo, procesos, systemd, paquetes, la red (mirar y diagnosticar), discos sobre imágenes, contenedores, ssh (cliente y servidor), el firewall (`ufw` y `nftables`), los parámetros del kernel (`sysctl`), el NAT, la hora (`timedatectl`, `chrony`) y los límites de recursos. **Todavía faltan** lecciones para:
+Hoy el lab cubre la base de todos los dominios: comandos esenciales, archivos y texto, scripts, permisos y ACL, cuentas y sudo, procesos, systemd, paquetes, la red (mirar y diagnosticar), discos sobre imágenes, contenedores, ssh (cliente y servidor), el firewall (`ufw` y `nftables`), los parámetros del kernel (`sysctl`), el NAT, la hora (`timedatectl`, `chrony`), los límites de recursos y el almacenamiento de verdad (`fstab`, swap y LVM). **Todavía faltan** lecciones para:
 
-- montar de verdad: `/etc/fstab`, `mount`, swap y LVM sobre un disco (hoy se ven sobre imágenes y simulados);
 - configurar la red con `netplan`;
 - servicios de red: NFS y un proxy inverso con nginx;
 - módulos del kernel, el arranque y los *targets* de systemd;
@@ -364,6 +384,8 @@ Se van a sumar como actos nuevos, con el mismo formato.
 | Un paso "de uso" dice que tu historial está vacío | abrí una terminal nueva: el registro de comandos se carga al iniciar la terminal |
 | `aula empezar` dice que falta un programa | instalá lo que te indica (por ejemplo `sudo apt install acl`) |
 | `rogue kata` dice que todavía no hay desafíos | todavía no aprobaste ninguna lección: empezá con `aula empezar` |
+| `aula empezar montar` dice que falta el disco de práctica | agregalo en VMware y elegilo con `aula disco` (sección 2.8) |
+| Después de tocar `/etc/fstab`, la VM no termina de arrancar | en el modo de emergencia: `mount -o remount,rw /`, arreglá `/etc/fstab` (hay una copia en `/etc/fstab.aula-respaldo`) y reiniciá. Si no te deja entrar, volvé a la foto `limpia` (2.7). Con `nofail` no pasa |
 | Rompiste el sandbox del Aula | `aula reset` |
 | La sala quedó rara o vacía | `cd ~/rogue/sala` otra vez (cada sala nueva vacía la carpeta) |
 | `ssh` no conecta con la VM | ¿está encendida? ¿cambió la IP? Mirala con `ip -br a` en la consola de la VM |

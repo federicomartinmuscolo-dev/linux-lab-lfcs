@@ -430,3 +430,14 @@ ulimit	-u	-	procesos del usuario
 ulimit	-H	-	el límite duro
 ulimit	-S	-	el límite blando
 systemctl	edit	-	un agregado para una unidad
+swapon	--show	-	las áreas de swap activas
+swapon	-p	-	la prioridad
+swapon	-a	-	activar todo lo de fstab
+mkswap	-L	-	la etiqueta
+lvextend	-r	-	agrandar también el sistema de archivos
+lvextend	-L	-	el tamaño (o +TAMAÑO)
+lvcreate	-n	-	el nombre del volumen
+lvcreate	-L	-	el tamaño
+sfdisk	--append	-	agregar particiones sin borrar las que hay
+findmnt	--verify	-	revisar fstab
+mount	-a	-	montar todo lo de fstab
