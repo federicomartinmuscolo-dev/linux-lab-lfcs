@@ -414,3 +414,8 @@ nft	delete	-	borrar (rule … handle N, table …)
 nft	-a	-	mostrar los handles
 nft	-c	-	revisar un archivo sin aplicarlo
 nft	-f	-	cargar reglas de un archivo
+sysctl	-w	-	cambiar un parámetro ahora (se pierde al reiniciar)
+sysctl	-a	-	todos los parámetros
+sysctl	-n	-	solo el valor
+sysctl	--system	-	aplicar todos los archivos de sysctl.d
+sysctl	-p	-	aplicar un archivo

@@ -63,7 +63,7 @@ consigna() {
     done
 }
 
-_ip() { local r; r=$(lxc list "$LAB" -c 4 -f csv 2>/dev/null); echo "${r%% *}"; }
+_ip() { lab_ip; }
 _llega() { curl -s --max-time 3 "http://$(_ip):$1/" >/dev/null 2>&1 && echo sí || echo no; }
 _ssh_llega() { timeout 4 bash -c "</dev/tcp/$(_ip)/22" 2>/dev/null && echo sí || echo no; }
 

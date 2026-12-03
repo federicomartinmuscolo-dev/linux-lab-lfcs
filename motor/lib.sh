@@ -312,6 +312,17 @@ lab_restaurar() {
     en_lab 'cloud-init status --wait' >/dev/null 2>&1
     return 0
 }
+# lab_ip → la IPv4 de eth0, preguntada ADENTRO (lxc list puede mostrar la de antes de un reinicio)
+lab_ip() { en_lab "ip -4 -o addr show eth0 2>/dev/null | cut -d' ' -f7 | cut -d/ -f1 | head -n1" 2>/dev/null; }
+# lab_reiniciar → reinicia el contenedor (lo que quede es lo que se guardó) y espera a que tenga red
+lab_reiniciar() {
+    lxc restart "$LAB" >/dev/null 2>&1 || return 1
+    local k
+    for (( k = 0; k < 50; k++ )); do en_lab 'test -e /etc/passwd' >/dev/null 2>&1 && break; sleep 0.2; done
+    en_lab 'systemctl is-system-running --wait' >/dev/null 2>&1
+    for (( k = 0; k < 50; k++ )); do [ -n "$(lab_ip)" ] && break; sleep 0.2; done
+    return 0
+}
 # lab_falta → texto de lo que falta para usar el contenedor (vacío si está todo)
 lab_falta() {
     command -v lxc >/dev/null 2>&1 || { echo "lxc (LXD)"; return; }

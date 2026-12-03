@@ -55,3 +55,4 @@ ssh
 # Acto VI · el servidor (con root, en el contenedor lab)
 sshd
 firewall
+kernel-red

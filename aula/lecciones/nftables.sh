@@ -124,7 +124,7 @@ preparar() {
     _servidores
 }
 
-_ip() { local r; r=$(lxc list "$LAB" -c 4 -f csv 2>/dev/null); echo "${r%% *}"; }
+_ip() { lab_ip; }
 _llega() { curl -s --max-time 3 "http://$(_ip):$1/" >/dev/null 2>&1 && echo sí || echo no; }
 _tablas() { en_lab 'nft list tables | wc -l' 2>/dev/null; }
 _cadena() { en_lab 'nft list chain inet filtro entrada' 2>/dev/null; }

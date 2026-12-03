@@ -16,7 +16,7 @@ Todo pasa en tu terminal, en una máquina virtual que podés romper sin miedo. T
 
 **¿Por qué dos?** Para un tema nuevo, lo que más rinde es ver ejemplos resueltos y practicar con ayuda a mano. Una vez que el tema se entiende, lo que lo fija es recordarlo **sin ayuda**, en variantes distintas y espaciado en el tiempo. El Aula hace lo primero y los Desafíos lo segundo. Y como cada desafío se desbloquea al aprobar su lección, nunca te toca algo que no estudiaste.
 
-**Un camino progresivo.** Las lecciones van en orden y ninguna usa un comando que no se haya enseñado antes. Si un texto nombra algo de más adelante, te dice dónde se ve ("lo vas a ver en la lección de permisos"). Un control automático (`pruebas/progresion.sh`) lo revisa en las 102 lecciones.
+**Un camino progresivo.** Las lecciones van en orden y ninguna usa un comando que no se haya enseñado antes. Si un texto nombra algo de más adelante, te dice dónde se ve ("lo vas a ver en la lección de permisos"). Un control automático (`pruebas/progresion.sh`) lo revisa en las 104 lecciones.
 
 El idioma es castellano rioplatense (con voseo). Los comandos, las páginas de `man` y el examen LFCS están en inglés: el lab te enseña a leerlos.
 
@@ -276,7 +276,7 @@ Los primeros días no hay desafíos: se desbloquean a medida que aprobás leccio
 
 ## 7. Contenido
 
-102 lecciones (491 pasos guiados) y 47 desafíos procedurales, en siete actos. Cada desafío se desbloquea con la última lección de su serie.
+104 lecciones (501 pasos guiados) y 48 desafíos procedurales, en siete actos. Cada desafío se desbloquea con la última lección de su serie.
 
 | # | Tema | Lecciones, en orden | Desafío |
 | :-- | :-- | :-- | :-- |
@@ -335,22 +335,22 @@ Los primeros días no hay desafíos: se desbloquean a medida que aprobás leccio
 | **Acto VI** | **El servidor** (con root, en `lab`) | | |
 | 46 | El servidor ssh: `sshd_config.d`, `sshd -T`, el puerto y `ssh.socket`, `AllowGroups`, `Match` | `sshd` · `sshd-acceso` | `sshd` |
 | 47 | Firewall: `ufw` (políticas, abrir a una IP, borrar) y `nftables` (tablas, cadenas, el orden, que dure) | `ufw` · `nftables` | `firewall` |
+| 48 | Kernel y NAT: `sysctl` (ahora y en `sysctl.d`, el último gana), redirección de puertos y `masquerade` con `nft` | `sysctl` · `nat` | `kernel-red` |
 
 Los actos II½, III y IV se practican **sin root**: lo que en un servidor pide `sudo` (crear cuentas, instalar paquetes, configurar la red, montar) se escribe en un script y el lab lo revisa **simulado**, con esos comandos reemplazados por grabadoras: nada se ejecuta de verdad. systemd se practica con tu instancia de usuario (`systemctl --user`), que tiene las mismas reglas que la del sistema.
 
-El **Acto V** es con root de verdad, adentro de un contenedor LXD llamado `lab` (lo armás en la lección de LXD): ahí sos root, y cada lección y cada sala empiezan volviendo a su snapshot `limpio`, así que podés romper sin miedo. Docker va en otro contenedor LXD, `docker`. El **Acto VI** sigue en `lab`: configurar un servidor como en el examen (el servidor ssh y el firewall), y cada verificador prueba de verdad, con conexiones desde tu VM.
+El **Acto V** es con root de verdad, adentro de un contenedor LXD llamado `lab` (lo armás en la lección de LXD): ahí sos root, y cada lección y cada sala empiezan volviendo a su snapshot `limpio`, así que podés romper sin miedo. Docker va en otro contenedor LXD, `docker`. El **Acto VI** sigue en `lab`: configurar un servidor como en el examen (el servidor ssh, el firewall, los parámetros del kernel y el NAT), y cada verificador prueba de verdad, con conexiones desde tu VM.
 
 ## 8. Cobertura de la LFCS
 
 El examen LFCS es práctico: resolvés tareas en servidores reales, con la documentación del sistema como única ayuda. Sus dominios son *Operations & Deployment*, *Networking*, *Storage*, *Essential Commands* y *Users & Groups* (los porcentajes y el temario exacto están en la página oficial de la Linux Foundation, y cambian cada tanto).
 
-Hoy el lab cubre la base de todos los dominios: comandos esenciales, archivos y texto, scripts, permisos y ACL, cuentas y sudo, procesos, systemd, paquetes, la red (mirar y diagnosticar), discos sobre imágenes, contenedores, ssh (cliente y servidor) y el firewall (`ufw` y `nftables`). **Todavía faltan** lecciones para:
+Hoy el lab cubre la base de todos los dominios: comandos esenciales, archivos y texto, scripts, permisos y ACL, cuentas y sudo, procesos, systemd, paquetes, la red (mirar y diagnosticar), discos sobre imágenes, contenedores, ssh (cliente y servidor), el firewall (`ufw` y `nftables`), los parámetros del kernel (`sysctl`) y el NAT. **Todavía faltan** lecciones para:
 
 - montar de verdad: `/etc/fstab`, `mount`, swap y LVM sobre un disco (hoy se ven sobre imágenes y simulados);
-- NAT y redirección de puertos (con `nftables`);
 - configurar la red y la hora (`netplan`, `chrony`, `timedatectl`);
 - servicios de red: NFS y un proxy inverso con nginx;
-- parámetros del kernel (`sysctl`), módulos, el arranque y los *targets* de systemd;
+- módulos del kernel, el arranque y los *targets* de systemd;
 - límites (`ulimit`, `limits.conf`), cuotas, AppArmor y certificados con `openssl`.
 
 Se van a sumar como actos nuevos, con el mismo formato.

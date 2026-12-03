@@ -107,3 +107,5 @@ sshd
 sshd-acceso
 ufw
 nftables
+sysctl
+nat

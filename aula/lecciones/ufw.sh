@@ -124,7 +124,7 @@ preparar() {
     _servidores
 }
 
-_ip() { local r; r=$(lxc list "$LAB" -c 4 -f csv 2>/dev/null); echo "${r%% *}"; }
+_ip() { lab_ip; }
 # la IP de tu VM del lado de lxdbr0 (la puerta de enlace de los contenedores)
 _ip_vm() { en_lab "ip route show default | cut -d' ' -f3" 2>/dev/null; }
 # desde la VM: ¿responde el puerto? (sí / no)
