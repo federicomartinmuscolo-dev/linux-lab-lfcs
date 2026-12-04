@@ -25,7 +25,8 @@ fuera un disco local (lección de montar): los mismos archivos, para todos.
              (exportada)                            (montada)
 
 En el servidor, qué se comparte y con quién va en /etc/exports, o en un archivo propio
-/etc/exports.d/NOMBRE.exports (con esa terminación). Una línea por carpeta:
+/etc/exports.d/NOMBRE.exports (con esa terminación; si la carpeta no existe, se crea con
+mkdir -p y exportfs la lee igual). Una línea por carpeta:
 
    /srv/practica-nfs   127.0.0.1(rw,sync,no_subtree_check)
    └─ RUTA             └─ CLIENTE(OPCIONES)    ⚠ sin espacio antes del paréntesis

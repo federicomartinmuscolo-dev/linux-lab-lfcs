@@ -81,7 +81,6 @@ El paquete apparmor-utils trae las herramientas para cambiar de modo sin editar 
    sudo aa-enforce ARCHIVO    pasarlo a enforce
    sudo aa-disable ARCHIVO    sacarlo del kernel y que no se cargue al arrancar
                               (deja un enlace en /etc/apparmor.d/disable)
-   aa-genprof y aa-logprof    arman un perfil a partir de lo que el programa intentó hacer
 
   ✘ escribir el perfil y no cargarlo
     El kernel ni se enteró.   → apparmor_parser -r (o aa-enforce)

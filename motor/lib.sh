@@ -429,12 +429,12 @@ sudo_falta() {
 # Todo lo que se practica va en archivos que empiezan con "practica": así se limpia sin tocar
 # lo demás. arranque_limpiar los borra (y regenera grub.cfg si había uno de GRUB) y descarga dummy.
 arranque_limpiar() {
-    sudo rm -f /etc/modules-load.d/practica*.conf /etc/modprobe.d/practica*.conf || return 1
+    sudo rm -f /etc/modules-load.d/*practica*.conf /etc/modprobe.d/*practica*.conf || return 1
     if compgen -G '/etc/default/grub.d/practica*.cfg' >/dev/null; then
         sudo rm -f /etc/default/grub.d/practica*.cfg
         sudo update-grub >/dev/null 2>&1 || return 1
     fi
-    if lsmod | grep -q '^dummy '; then sudo modprobe -r dummy 2>/dev/null; fi
+    if lsmod | grep '^dummy ' >/dev/null; then sudo modprobe -r dummy 2>/dev/null; fi
     return 0
 }
 # grub_valor VAR → el valor que va a usar update-grub: /etc/default/grub y después cada
@@ -557,6 +557,8 @@ nfs_limpiar() {
         fi
         sudo systemctl daemon-reload
     fi
+    # nfs-kernel-server no siempre crea exports.d (en Ubuntu 26.04 no): sin ella, el tee falla
+    sudo mkdir -p /etc/exports.d
     sudo rm -f /etc/exports.d/practica*.exports
     command -v exportfs >/dev/null 2>&1 && sudo exportfs -ra 2>/dev/null
     for m in /mnt/practica-nfs*; do [ -d "$m" ] && sudo rmdir "$m" 2>/dev/null; done

@@ -43,7 +43,7 @@ generar() {
 
 consigna() {
     local t k=1
-    echo "En tu VM, con sudo. Lo que configures va en archivos que se llamen $T_ARCH (con la"
+    echo "En tu VM, con sudo. Lo que configures va en archivos con $T_ARCH en el nombre (y la"
     echo "extensión que corresponda), en las carpetas de siempre; nada más."
     for t in "${TAREAS[@]}"; do
         case $t in
@@ -57,6 +57,12 @@ consigna() {
     done
 }
 
+# lo que hay en los .conf de modprobe.d con el nombre de la sala (zz-practica-x.conf también vale)
+_opciones() { cat "$_opc"/*"$T_ARCH"*.conf 2>/dev/null; }
+# numdummies de la ÚLTIMA línea options de dummy que lee modprobe (es la que gana): systemd.conf trae
+# numdummies=0, y un archivo que se lea antes que él pierde
+_gana() { modprobe -c 2>/dev/null | grep -E '^options +dummy ' | tail -n1 | grep -oE 'numdummies=[0-9]+' | tail -n1 | cut -d= -f2; }
+
 # los parámetros que había sin los practica* (los que no se pueden perder)
 _previos() {
     ( set +u; . /etc/default/grub; for f in "$_grubd"/*.cfg; do case $f in */practica*) continue ;; esac; [ -r "$f" ] && . "$f"; done
@@ -69,10 +75,11 @@ verificar() {
         case $t in
             modulo)   inciso "el módulo dummy"
                       if grep -qx ' *dummy *' "$_carga/$T_ARCH.conf" 2>/dev/null; then pass "carga al arrancar"; else fail "carga al arrancar" "dummy en $_carga/$T_ARCH.conf" "no está"; fi
-                      if grep -qE "^ *options +dummy +numdummies=$T_N *\$" "$_opc/$T_ARCH.conf" 2>/dev/null; then pass "con la opción, en $T_ARCH.conf"; else fail "con la opción, en $T_ARCH.conf" "una línea options en $_opc/$T_ARCH.conf" "no está"; fi
+                      if _opciones | grep -qE "^ *options +dummy +numdummies=$T_N *\$"; then pass "con la opción, en un .conf $T_ARCH"; else fail "con la opción, en un .conf $T_ARCH" "una línea options en $_opc" "no está"; fi
+                      check_eq "y es la que gana (la última que lee modprobe)" "$T_N" "$(_gana)"
                       check_eq "interfaces dummy ahora" "$T_N" "$(dummies)" ;;
             bloquear) inciso "el módulo $T_MOD"
-                      if grep -qE "^ *blacklist +$T_MOD *\$" "$_opc/$T_ARCH.conf" 2>/dev/null; then pass "no se carga solo"; else fail "no se carga solo" "la lista negra, en $_opc/$T_ARCH.conf" "no está"; fi
+                      if _opciones | grep -qE "^ *blacklist +$T_MOD *\$"; then pass "no se carga solo"; else fail "no se carga solo" "la lista negra, en un .conf $T_ARCH de $_opc" "no está"; fi
                       case $(modprobe -n -v "$T_MOD" 2>&1) in *"install /bin/false"*|*"install /usr/bin/false"*|*"install /bin/true"*|*"install /usr/bin/true"*) pass "ni a mano" ;;
                           *) fail "ni a mano" "que modprobe -n -v $T_MOD no cargue nada" "$(modprobe -n -v "$T_MOD" 2>&1 | head -n1 | cut -c1-60)" ;; esac ;;
             menu)     inciso "el menú de GRUB"
@@ -96,10 +103,12 @@ _resolver_impl() {
     for t in "${TAREAS[@]}"; do
         case $t in
             modulo)   echo dummy | sudo tee "$_carga/$T_ARCH.conf"
-                      echo "options dummy numdummies=$T_N" | sudo tee -a "$_opc/$T_ARCH.conf"
-                      [ "$roto" = modulo ] || { sudo modprobe -r dummy; sudo modprobe dummy; } ;;
-            bloquear) echo "blacklist $T_MOD" | sudo tee -a "$_opc/$T_ARCH.conf"
-                      [ "$roto" = bloquear ] || echo "install $T_MOD /bin/false" | sudo tee -a "$_opc/$T_ARCH.conf" ;;
+                      # el error típico: un archivo que se lee antes que systemd.conf (su numdummies=0 gana)
+                      if [ "$roto" = modulo ]; then echo "options dummy numdummies=$T_N" | sudo tee -a "$_opc/$T_ARCH.conf"
+                      else echo "options dummy numdummies=$T_N" | sudo tee -a "$_opc/zz-$T_ARCH.conf"; fi
+                      sudo modprobe -r dummy; sudo modprobe dummy ;;
+            bloquear) echo "blacklist $T_MOD" | sudo tee -a "$_opc/zz-$T_ARCH.conf"
+                      [ "$roto" = bloquear ] || echo "install $T_MOD /bin/false" | sudo tee -a "$_opc/zz-$T_ARCH.conf" ;;
             menu)     printf 'GRUB_TIMEOUT=%s\nGRUB_TIMEOUT_STYLE=menu\n' "$T_SEG" | sudo tee -a "$cfg" ;;
             param)    if [ "$roto" = param ]; then echo "GRUB_CMDLINE_LINUX_DEFAULT=\"$T_PARAM\"" | sudo tee -a "$cfg"
                       else echo "GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT $T_PARAM\"" | sudo tee -a "$cfg"; fi ;;
@@ -114,6 +123,7 @@ mutante() { _resolver_impl "${TAREAS[0]}"; }
 
 pista1() {
     tiene modulo && echo "¿Qué carpeta dice QUÉ módulos cargar al arrancar, y cuál dice CÓMO cargarlos? ¿Las opciones se aplican a un módulo ya cargado?"
+    tiene modulo && echo "Si otro .conf del sistema también le da una opción a dummy, ¿cuál de las dos gana?"
     tiene bloquear && echo "¿La lista negra frena una carga pedida a mano? ¿Qué otra línea reemplaza la carga por otra cosa?"
     tiene menu && echo "¿Qué dos variables deciden si el menú se ve y cuánto? ¿Qué falta para que GRUB lea tu cambio?"
     tiene param && echo "¿Qué otros archivos de grub.d tocan la línea del kernel? ¿Cómo agregás sin pisarlos?"
@@ -123,7 +133,8 @@ pista1() {
 pista2() {
     echo "Dónde leer:"
     { tiene modulo || tiene bloquear; } && echo "  man modprobe.d → /^ +options   /^ +blacklist   /^ +install   ·   man modules-load.d"
-    tiene modulo && echo "  modinfo dummy (parm)   ·   man modprobe → /-r, --remove"
+    tiene modulo && echo "  modinfo dummy (parm)   ·   man modprobe → /-r, --remove   ·   modprobe --showconfig | grep dummy"
+    tiene modulo && echo "  man modprobe.d → /PRECEDENCE   (en qué orden lee los archivos)"
     { tiene menu || tiene param; } && echo "  info -f grub -n \"Simple configuration\"   ·   man update-grub   ·   ls /etc/default/grub.d"
     return 0
 }
@@ -138,6 +149,7 @@ _info_grub() {
 pista3() {
     { tiene modulo || tiene bloquear; } && { echo "Del manual (man modprobe.d):"; echo; man_extracto modprobe.d '^ +install +modulename' '^ +options +modulename' 8; }
     tiene modulo && { echo; man_extracto modprobe.d '^ +options +modulename' '^ +[a-z]+ +modulename|^[A-Z]' 5; }
+    tiene modulo && { echo; man_extracto modprobe.d '^CONFIGURATION DIRECTORIES' '^COMMANDS' 10; }
     tiene menu && { echo "Del manual (info grub, Simple configuration):"; echo; _info_grub "^.GRUB_TIMEOUT_STYLE.\$" 9; }
     tiene param && { echo; echo "Del manual (info grub):"; echo; _info_grub "^.GRUB_CMDLINE_LINUX_DEFAULT.\$" 6; }
     return 0
@@ -150,15 +162,16 @@ solucion() {
     for t in "${TAREAS[@]}"; do
         case $t in
             modulo)   echo "  echo dummy | sudo tee $_carga/$f.conf"
-                      echo "  echo 'options dummy numdummies=$T_N' | sudo tee -a $_opc/$f.conf"
+                      echo "  echo 'options dummy numdummies=$T_N' | sudo tee -a $_opc/zz-$f.conf"
                       echo "  sudo modprobe -r dummy; sudo modprobe dummy      # recargar: la opción se lee al cargar" ;;
-            bloquear) echo "  printf 'blacklist $T_MOD\ninstall $T_MOD /bin/false\n' | sudo tee -a $_opc/$f.conf" ;;
+            bloquear) echo "  printf 'blacklist $T_MOD\ninstall $T_MOD /bin/false\n' | sudo tee -a $_opc/zz-$f.conf" ;;
             menu)     echo "  printf 'GRUB_TIMEOUT=$T_SEG\nGRUB_TIMEOUT_STYLE=menu\n' | sudo tee -a $_grubd/$f.cfg" ;;
             param)    echo "  echo 'GRUB_CMDLINE_LINUX_DEFAULT=\"\$GRUB_CMDLINE_LINUX_DEFAULT $T_PARAM\"' | sudo tee -a $_grubd/$f.cfg" ;;
         esac
     done
     { tiene menu || tiene param; } && echo "  sudo update-grub"
     echo
+    tiene modulo && echo "  (zz-: modprobe lee los .conf en orden alfabético y gana la última opción; systemd.conf trae numdummies=0)"
     echo "La trampa: options no cambia un módulo ya cargado (recargalo); blacklist no frena la carga a mano"
     echo "(install … /bin/false); sin update-grub, GRUB no se entera; y un parámetro asignado de cero pisa"
     echo "los que agregan los otros .cfg (como el crashkernel de kdump)."
@@ -168,6 +181,8 @@ despues() {
     cat <<EOF
 - Módulos: lsmod, modinfo (parm), modprobe [opción=valor], modprobe -r. Que duren: modules-load.d (qué)
   y modprobe.d (cómo: options, blacklist, install). modprobe -n -v para ver qué haría.
+  modprobe.d y /usr/lib/modprobe.d se leen juntos, en orden alfabético: si una opción se repite, gana
+  la última (systemd.conf pone numdummies=0, y un practica.conf que va antes pierde).
 - GRUB: /etc/default/grub y grub.d/*.cfg (el último gana) → update-grub → /boot/grub/grub.cfg.
   Para sumar un parámetro: "\$GRUB_CMDLINE_LINUX_DEFAULT nuevo". Se ve en /proc/cmdline al reiniciar.
 Para explorar: modprobe --showconfig, systemctl status systemd-modules-load, GRUB_CMDLINE_LINUX (también

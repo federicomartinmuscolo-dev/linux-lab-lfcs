@@ -56,10 +56,15 @@ bloquearlo del todo, la línea install. Y ojo: options se aplica al CARGAR; si e
 ya estaba cargado, hay que descargarlo y volver a cargarlo.
 
    modprobe -n -v NOMBRE                qué haría, sin hacerlo (-n: en seco)
-   modprobe --showconfig | grep NOMBRE  lo que leyó de modprobe.d
+   modprobe --showconfig | grep NOMBRE  lo que leyó, en el orden en que lo leyó
 
-En esta lección los archivos se llaman practica.conf: así se distinguen de los del sistema, y
-la próxima lección (o una sala) los limpia.
+El orden importa: modprobe junta los .conf de /etc/modprobe.d y de /usr/lib/modprobe.d (los
+del sistema), los lee por orden alfabético y, si una opción se repite, gana la ÚLTIMA. systemd
+trae systemd.conf con options dummy numdummies=0 (para que dummy no cree interfaces solo): un
+practica.conf va antes y pierde. Por eso acá el de las opciones se llama zz-practica.conf.
+
+En esta lección los archivos llevan practica en el nombre: así se distinguen de los del
+sistema, y la próxima lección (o una sala) los limpia.
 
 Demo 2: lo que ya bloquea Ubuntu en modprobe.d.
 EOF
@@ -72,6 +77,8 @@ teoria_3() {
     No cambia nada hasta recargarlo.   → modprobe -r y modprobe
   ✘ blacklist y creer que está bloqueado
     A mano se carga igual.   → install NOMBRE /bin/false
+  ✘ la opción está en el archivo y no se aplica
+    Otro .conf que se lee después la pisa.   → modprobe --showconfig | grep NOMBRE
   ✘ un archivo sin .conf en modprobe.d
     Se ignora.   → NOMBRE.conf
   ✘ modules-load.d con options adentro
@@ -86,7 +93,7 @@ Machete:
 Dónde leerlo:
 
   man modprobe          →  /-r, --remove   /-n, --dry-run
-  man modprobe.d        →  /^ +options   /^ +blacklist   /^ +install
+  man modprobe.d        →  /^ +options   /^ +blacklist   /^ +install   /PRECEDENCE
   man modules-load.d    →  el formato (un nombre por línea)
 EOF
 }
@@ -95,7 +102,7 @@ preparar() {
     arranque_limpiar >/dev/null 2>&1 || return 1
 }
 
-_conf() { cat /etc/modprobe.d/practica.conf 2>/dev/null; }
+_conf() { cat /etc/modprobe.d/zz-practica.conf 2>/dev/null; }
 
 # ── demos ───────────────────────────────────────────────────────────────────
 
@@ -133,32 +140,32 @@ PASO_OK[2]="lsmod ya lo lista e ip muestra dummy0 y dummy1: el kernel ganó un c
 reiniciar. Pero es hasta el próximo arranque: después, dummy no se carga.
 Sin numdummies=2 habría creado una sola (el valor por defecto)."
 verificar_2() {
-    if lsmod | grep -q '^dummy '; then pass "dummy está cargado"; else fail "dummy está cargado" "en lsmod" "no está"; fi
+    if lsmod | grep '^dummy ' >/dev/null; then pass "dummy está cargado"; else fail "dummy está cargado" "en lsmod" "no está"; fi
     check_eq "con dos interfaces" 2 "$(dummies)"
 }
 
 PASO_TXT[3]="Que dure: que dummy se cargue al arrancar, con TRES interfaces. Usá /etc/modules-load.d/practica.conf
-y /etc/modprobe.d/practica.conf, y recargalo para que ahora también sean tres."
+y /etc/modprobe.d/zz-practica.conf, y recargalo para que ahora también sean tres."
 PASO_AYUDA[3]="En uno va el nombre; en el otro, una línea options. Después, descargalo y cargalo de nuevo."
 PASO_AYUDA2[3]="echo dummy | sudo tee /etc/modules-load.d/practica.conf
-echo 'options dummy numdummies=3' | sudo tee /etc/modprobe.d/practica.conf
+echo 'options dummy numdummies=3' | sudo tee /etc/modprobe.d/zz-practica.conf
 sudo modprobe -r dummy && sudo modprobe dummy   (sin opción: la toma del archivo)"
-PASO_SOL[3]="echo dummy | sudo tee /etc/modules-load.d/practica.conf >/dev/null && echo 'options dummy numdummies=3' | sudo tee /etc/modprobe.d/practica.conf >/dev/null && sudo modprobe -r dummy && sudo modprobe dummy"
-PASO_OK[3]="Tres interfaces, y el modprobe sin opciones las creó: la opción salió de modprobe.d. Al
-arrancar, systemd lee modules-load.d y carga dummy, con la misma opción. Sin recargar, el
+PASO_SOL[3]="echo dummy | sudo tee /etc/modules-load.d/practica.conf >/dev/null && echo 'options dummy numdummies=3' | sudo tee /etc/modprobe.d/zz-practica.conf >/dev/null && sudo modprobe -r dummy && sudo modprobe dummy"
+PASO_OK[3]="Tres interfaces, y el modprobe sin opciones las creó: la opción salió de zz-practica.conf,
+que se lee después de systemd.conf (con practica.conf, ganaba su numdummies=0). Al arrancar, systemd lee modules-load.d y carga dummy, con la misma opción. Sin recargar, el
 archivo estaba bien pero seguían siendo dos."
 verificar_3() {
     if grep -qx ' *dummy *' /etc/modules-load.d/practica.conf 2>/dev/null; then pass "modules-load.d/practica.conf carga dummy"; else fail "modules-load.d/practica.conf carga dummy" "una línea: dummy" "$(cat /etc/modules-load.d/practica.conf 2>/dev/null | head -n1)"; fi
-    if _conf | grep -qE '^ *options +dummy +numdummies=3 *$'; then pass "modprobe.d/practica.conf tiene la opción"; else fail "modprobe.d/practica.conf tiene la opción" "options dummy numdummies=3" "$(_conf | head -n1)"; fi
+    if _conf | grep -qE '^ *options +dummy +numdummies=3 *$'; then pass "modprobe.d/zz-practica.conf tiene la opción"; else fail "modprobe.d/zz-practica.conf tiene la opción" "options dummy numdummies=3" "$(_conf | head -n1)"; fi
     check_eq "y ahora son tres interfaces" 3 "$(dummies)"
 }
 
-PASO_TXT[4]="En el mismo /etc/modprobe.d/practica.conf (sin borrar la opción): que el módulo floppy no se
+PASO_TXT[4]="En el mismo /etc/modprobe.d/zz-practica.conf (sin borrar la opción): que el módulo floppy no se
 cargue solo NI a mano."
 PASO_AYUDA[4]="Dos líneas: la de la lista negra, y la que reemplaza la carga por un comando que no hace nada."
-PASO_AYUDA2[4]="printf 'blacklist floppy\ninstall floppy /bin/false\n' | sudo tee -a /etc/modprobe.d/practica.conf
+PASO_AYUDA2[4]="printf 'blacklist floppy\ninstall floppy /bin/false\n' | sudo tee -a /etc/modprobe.d/zz-practica.conf
 (-a: agregar). Comprobalo: modprobe -n -v floppy"
-PASO_SOL[4]="printf 'blacklist floppy\ninstall floppy /bin/false\n' | sudo tee -a /etc/modprobe.d/practica.conf >/dev/null"
+PASO_SOL[4]="printf 'blacklist floppy\ninstall floppy /bin/false\n' | sudo tee -a /etc/modprobe.d/zz-practica.conf >/dev/null"
 PASO_OK[4]="modprobe -n -v floppy ya no dice insmod: dice install /bin/false. Si alguien (o algo) pide
 floppy, corre /bin/false y falla. La opción de dummy sigue ahí: tee -a agrega; sin -a, la
 habrías borrado."

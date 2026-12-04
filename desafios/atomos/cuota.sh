@@ -55,9 +55,10 @@ consigna() {
 }
 
 _rep() { sudo repquota "$1" "$T_P" 2>/dev/null | awk -v n="$2" '$1 == n { print; exit }'; }
-# los días de gracia de la tabla de usuarios: repquota los muestra como 3days (o como 24:00, en horas)
+# los días de gracia de la tabla de usuarios: repquota los muestra como 3days (o como 24:00, en horas),
+# los dos en la misma línea: "Block grace time: 3days; Inode grace time: 3days"
 _dias() {
-    local g; g=$(sudo repquota -u "$T_P" 2>/dev/null | sed -n "s/^$1 grace time: *\([^;]*\).*/\1/p")
+    local g; g=$(sudo repquota -u "$T_P" 2>/dev/null | sed -n "s/.*$1 grace time: *\([^;]*\).*/\1/p" | head -n1)
     case $g in *days) echo "${g%days}" ;; *:*) echo $(( ${g%%:*} / 24 )) ;; *) echo "$g" ;; esac
 }
 

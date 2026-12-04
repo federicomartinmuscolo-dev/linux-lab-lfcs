@@ -77,6 +77,9 @@ teoria_3() {
     Sin unidad son KiB: 100 KiB.   → 100M 120M
   ✘ el límite en el disco equivocado
     Las cuotas son por sistema de archivos: /home no se entera de /mnt/practica/datos.
+  ✘ asustarse por "Cannot stat() mounted device tmpfs"
+    En Ubuntu 26.04, /tmp y /dev/shm son tmpfs con usrquota, y cada herramienta de quota
+    avisa eso dos veces antes de trabajar. Es ruido: mirá lo que dice después.
 
 Machete:
 
@@ -138,6 +141,7 @@ PASO_TXT[2]="Armá la tabla de cuotas de usuarios de /mnt/practica/datos (sin pa
 PASO_AYUDA[2]="La herramienta que recorre el disco y crea la tabla: crear, de usuarios, sin remontar."
 PASO_AYUDA2[2]="sudo quotacheck -cum /mnt/practica/datos. Comprobalo: ls /mnt/practica/datos"
 PASO_SOL[2]="sudo quotacheck -cum /mnt/practica/datos"
+PASO_RC_LIBRE[2]=1   # quota avisa "Cannot stat() mounted device tmpfs" por /tmp y /dev/shm (Ubuntu 26.04)
 PASO_OK[2]="Apareció aquota.user en la raíz del montaje: cuánto usa cada usuario, contado archivo por
 archivo. -m evita que lo pase a solo lectura mientras cuenta (en un disco con mucho uso,
 contar con el disco escribiéndose puede dar números corridos)."
@@ -149,6 +153,7 @@ PASO_TXT[3]="Prendé las cuotas de /mnt/practica/datos."
 PASO_AYUDA[3]="La que las prende tiene su pareja que las apaga; con -p dice si están prendidas."
 PASO_AYUDA2[3]="sudo quotaon /mnt/practica/datos. Comprobalo: sudo quotaon -p /mnt/practica/datos"
 PASO_SOL[3]="sudo quotaon /mnt/practica/datos"
+PASO_RC_LIBRE[3]=1   # quota avisa "Cannot stat() mounted device tmpfs" por /tmp y /dev/shm (Ubuntu 26.04)
 PASO_OK[3]="quotaon -p: user quota … is on. Desde ahora el kernel lleva la cuenta de cada archivo que
 se crea o crece. Al arrancar, el servicio de cuotas las prende solo, porque fstab tiene
 usrquota."
@@ -161,6 +166,7 @@ límite de archivos)."
 PASO_AYUDA[4]="Blando y duro de bloques, después blando y duro de inodos (0 = sin límite), y el punto de montaje."
 PASO_AYUDA2[4]="sudo setquota -u \$USER 20M 25M 0 0 /mnt/practica/datos. Comprobalo: quota"
 PASO_SOL[4]="sudo setquota -u $(id -un) 20M 25M 0 0 /mnt/practica/datos"
+PASO_RC_LIBRE[4]=1   # quota avisa "Cannot stat() mounted device tmpfs" por /tmp y /dev/shm (Ubuntu 26.04)
 PASO_OK[4]="quota ya te muestra: lo que usás, 20480 y 25600 (KiB). repquota lo muestra para todos.
 Con edquota -u USUARIO se hace lo mismo en un editor, y con edquota -p MOLDE USUARIO se
 copian los límites de uno a otro."
@@ -192,6 +198,7 @@ PASO_RESP[6]='@_gracia'
 PASO_AYUDA[6]="El informe de cuotas de todo el disco lo dice en su encabezado."
 PASO_AYUDA2[6]="sudo repquota /mnt/practica/datos (Block grace time), o quota: la columna grace"
 PASO_SOL[6]="sudo repquota -u /mnt/practica/datos | sed -n 's/^Block grace time: *\\([0-9]*\\)days.*/\\1/p'"
+PASO_RC_LIBRE[6]=1   # quota avisa "Cannot stat() mounted device tmpfs" por /tmp y /dev/shm (Ubuntu 26.04)
 PASO_OK[6]="Siete días, el valor por defecto. Con setquota -t se cambia, para todo el disco. Si en esos
 días no bajás del blando, el blando pasa a ser duro. Lo de práctica queda en tu disco de
 práctica: la próxima lección o sala que lo use lo limpia."
