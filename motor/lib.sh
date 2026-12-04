@@ -314,6 +314,30 @@ lab_restaurar() {
 }
 # lab_ip → la IPv4 de eth0, preguntada ADENTRO (lxc list puede mostrar la de antes de un reinicio)
 lab_ip() { en_lab "ip -4 -o addr show eth0 2>/dev/null | cut -d' ' -f7 | cut -d/ -f1 | head -n1" 2>/dev/null; }
+# lab_app_eco PUERTO NOMBRE → una "app" de prueba adentro de lab, solo en 127.0.0.1:PUERTO, que contesta
+# "app NOMBRE" y las cabeceras Host, X-Real-IP y X-Forwarded-For que recibió (para ver qué le pasa un
+# proxy). No es un servicio: un reinicio de lab la apaga.
+lab_app_eco() {
+    en_lab "cat > /usr/local/bin/app-eco" <<'PY' >/dev/null 2>&1
+import sys, http.server
+puerto, nombre = int(sys.argv[1]), sys.argv[2]
+class Eco(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        h = self.headers
+        cuerpo = ("app %s\nHost: %s\nX-Real-IP: %s\nX-Forwarded-For: %s\n" % (
+            nombre, h.get("Host"), h.get("X-Real-IP"), h.get("X-Forwarded-For"))).encode()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(cuerpo)))
+        self.end_headers()
+        self.wfile.write(cuerpo)
+    def log_message(self, *args):
+        pass
+http.server.ThreadingHTTPServer(("127.0.0.1", puerto), Eco).serve_forever()
+PY
+    en_lab "setsid python3 /usr/local/bin/app-eco $1 $2 </dev/null >/dev/null 2>&1 &
+        for k in \$(seq 20); do (exec 3<>/dev/tcp/127.0.0.1/$1) 2>/dev/null && break; sleep 0.2; done" >/dev/null 2>&1
+}
 # lab_reiniciar → reinicia el contenedor (lo que quede es lo que se guardó) y espera a que tenga red
 lab_reiniciar() {
     lxc restart "$LAB" >/dev/null 2>&1 || return 1
@@ -392,6 +416,39 @@ disco_falta() {
     p=$(disco_problema "$d"); [ -z "$p" ] || echo "el disco de práctica ($p)"
 }
 
+# sudo_falta → vacío si este usuario puede usar sudo en la VM; si no, qué falta. Las pruebas
+# (AULA_SUDO_N=1) necesitan sudo SIN contraseña: si no lo hay, la lección o el átomo se omiten.
+sudo_falta() {
+    command -v sudo >/dev/null 2>&1 || { echo "sudo"; return; }
+    if [ "${AULA_SUDO_N:-0}" = 1 ]; then sudo -n true 2>/dev/null || echo "sudo sin contraseña (pruebas)"; return; fi
+    sudo -n true 2>/dev/null && return
+    id -nG | grep -qwE 'sudo|admin|wheel' || echo "sudo (tu usuario no está en el grupo sudo)"
+}
+
+# ── el arranque, en tu VM (lecciones modulos y grub, átomo arranque) ─────────
+# Todo lo que se practica va en archivos que empiezan con "practica": así se limpia sin tocar
+# lo demás. arranque_limpiar los borra (y regenera grub.cfg si había uno de GRUB) y descarga dummy.
+arranque_limpiar() {
+    sudo rm -f /etc/modules-load.d/*practica*.conf /etc/modprobe.d/*practica*.conf || return 1
+    if compgen -G '/etc/default/grub.d/practica*.cfg' >/dev/null; then
+        sudo rm -f /etc/default/grub.d/practica*.cfg
+        sudo update-grub >/dev/null 2>&1 || return 1
+    fi
+    if lsmod | grep '^dummy ' >/dev/null; then sudo modprobe -r dummy 2>/dev/null; fi
+    return 0
+}
+# grub_valor VAR → el valor que va a usar update-grub: /etc/default/grub y después cada
+# /etc/default/grub.d/*.cfg, en orden (son líneas de shell: el último que asigna gana). Sin root.
+grub_valor() {
+    ( set +u; . /etc/default/grub; for f in /etc/default/grub.d/*.cfg; do [ -r "$f" ] && . "$f"; done
+      eval "printf '%s' \"\${$1:-}\"" ) 2>/dev/null
+}
+# grub_al_dia ARCHIVO → verdadero si grub.cfg se regeneró después de tocar ARCHIVO (update-grub).
+# grub.cfg no se puede leer sin root, pero su fecha sí (-nt compara con nanosegundos).
+grub_al_dia() { [ -f "$1" ] && [ /boot/grub/grub.cfg -nt "$1" ]; }
+# dummies → cuántas interfaces de red del módulo dummy hay ahora
+dummies() { ip -o link show type dummy 2>/dev/null | grep -c .; }
+
 # disco_limpiar → deja el disco de práctica vacío, como recién agregado (con sudo). Saca su swap, lo
 # desmonta, borra su LVM y sus firmas, y saca de /etc/fstab SOLO las líneas de este disco o de
 # /mnt/practica (antes guarda /etc/fstab.aula-respaldo).
@@ -419,7 +476,11 @@ disco_limpiar() {
         case $s in "$PRACTICA"/*) sudo swapoff "$s" ;; *) grep -qx "$s" <<< "$arbol" && sudo swapoff "$s" ;; esac
     done < <(swapon --show=NAME --noheadings 2>/dev/null)
     # 2. lo montado: /mnt/practica y lo del disco, de adentro hacia afuera
-    while read -r m; do sudo umount -l "$m"; done < <(findmnt -rno TARGET,SOURCE 2>/dev/null | while read -r m s; do
+    #    (antes, sus cuotas: el kernel tiene abiertas las tablas y el disco no se liberaría)
+    while read -r m; do
+        command -v quotaoff >/dev/null 2>&1 && sudo quotaoff -ug "$m" >/dev/null 2>&1
+        sudo umount -l "$m"
+    done < <(findmnt -rno TARGET,SOURCE 2>/dev/null | while read -r m s; do
         case $m in "$PRACTICA"|"$PRACTICA"/*) echo "$m" ;; *) grep -qx "$s" <<< "$arbol" && echo "$m" ;; esac; done | sort -r)
     # 3. LVM
     for vg in $vgs; do sudo vgchange -an "$vg"; sudo vgremove -ff -y "$vg"; done
@@ -477,5 +538,77 @@ disco_armar_swap() {
 fstab_de() { awk -v m="$1" '$0 !~ /^[ \t]*#/ && $2 == m' /etc/fstab 2>/dev/null | head -n1; }
 # disco_info DEV COLUMNAS → lo que dice lsblk (sin root), ya actualizado por udev
 disco_info() { udevadm settle 2>/dev/null; lsblk -dno "$2" "$1" 2>/dev/null | sed 's/ *$//'; }
+
+# ── NFS en tu VM (lección nfs, átomo nfs) ───────────────────────────────────
+# Servidor y cliente son la misma VM: /srv/practica-nfs* se exporta a 127.0.0.1 en
+# /etc/exports.d/practica*.exports y se monta en /mnt/practica-nfs*. nfs_limpiar desmonta, saca de
+# /etc/fstab SOLO las líneas de /mnt/practica-nfs* (antes guarda /etc/fstab.aula-respaldo), borra los
+# exports de práctica, reexporta y borra las carpetas. No toca otros exports ni otros montajes.
+nfs_limpiar() {
+    local m
+    for m in $(findmnt -rn -o TARGET 2>/dev/null | grep '^/mnt/practica-nfs' | sort -r); do sudo umount -l "$m"; done
+    if awk '$0 !~ /^[ \t]*#/ && $2 ~ /^\/mnt\/practica-nfs/' /etc/fstab | grep -q .; then
+        sudo cp /etc/fstab /etc/fstab.aula-respaldo
+        awk '!($0 !~ /^[ \t]*#/ && $2 ~ /^\/mnt\/practica-nfs/)' /etc/fstab | sudo tee /etc/fstab.aula-nuevo >/dev/null
+        if awk '$0 !~ /^[ \t]*#/ && $2 == "/"' /etc/fstab | grep -q . && ! awk '$0 !~ /^[ \t]*#/ && $2 == "/"' /etc/fstab.aula-nuevo | grep -q .; then
+            sudo rm -f /etc/fstab.aula-nuevo
+        else
+            sudo mv /etc/fstab.aula-nuevo /etc/fstab
+        fi
+        sudo systemctl daemon-reload
+    fi
+    # nfs-kernel-server no siempre crea exports.d (en Ubuntu 26.04 no): sin ella, el tee falla
+    sudo mkdir -p /etc/exports.d
+    sudo rm -f /etc/exports.d/practica*.exports
+    command -v exportfs >/dev/null 2>&1 && sudo exportfs -ra 2>/dev/null
+    for m in /mnt/practica-nfs*; do [ -d "$m" ] && sudo rmdir "$m" 2>/dev/null; done
+    sudo rm -rf /srv/practica-nfs*
+    return 0
+}
+# nfs_exportado RUTA → las opciones con las que el servidor exporta RUTA a 127.0.0.1 (vacío si no la
+# exporta). Sin root: /var/lib/nfs/etab es lo que exportfs dejó vigente.
+nfs_exportado() { awk -v r="$1" '$1 == r { sub(/^[^ \t]+[ \t]+/, ""); print; exit }' /var/lib/nfs/etab 2>/dev/null; }
+
+# AppArmor en tu VM (con sudo): todo lo de práctica se llama practica*.
+# aa_modo PERFIL → enforce, complain… si está cargado en el kernel; vacío si no (la lista es de root)
+aa_modo() {
+    sudo cat /sys/kernel/security/apparmor/profiles 2>/dev/null |
+        awk -v p="$1" '$1 == p { gsub(/[()]/, "", $2); print $2; exit }'
+}
+# apparmor_limpiar → descarga y borra los perfiles practica* (y sus enlaces en disable/ y
+# force-complain/), los programas /usr/local/bin/practica-* y las carpetas /srv/practica-aa*
+apparmor_limpiar() {
+    local f p
+    for f in /etc/apparmor.d/practica*; do
+        [ -f "$f" ] && sudo apparmor_parser -R "$f" 2>/dev/null
+    done
+    while read -r p; do
+        [ -n "$p" ] && printf '%s' "$p" | sudo tee /sys/kernel/security/apparmor/.remove >/dev/null 2>&1
+    done < <(sudo cat /sys/kernel/security/apparmor/profiles 2>/dev/null | awk '$1 ~ /^practica/ { print $1 }')
+    sudo rm -f /etc/apparmor.d/practica* /etc/apparmor.d/disable/practica* /etc/apparmor.d/force-complain/practica* \
+        /etc/apparmor.d/local/practica* /usr/local/bin/practica-* || return 1
+    sudo rm -rf /srv/practica-aa*
+}
+# apparmor_programa PROG → /usr/local/bin/PROG ARCHIVO: lo muestra, sin correr otros programas (solo bash)
+apparmor_programa() {
+    printf '%s\n' '#!/bin/bash' "# $1 ARCHIVO: lo muestra (sin otros programas: solo bash)" \
+        'while IFS= read -r l || [ -n "$l" ]; do printf "%s\n" "$l"; done < "$1"' |
+        sudo tee "/usr/local/bin/$1" >/dev/null || return 1
+    sudo chmod 755 "/usr/local/bin/$1"
+}
+# apparmor_archivos DIR NOMBRE… → DIR/NOMBRE, legibles por todos (644): lo que frene será AppArmor
+apparmor_archivos() {
+    local d=$1 f; shift
+    sudo mkdir -p "$d" || return 1
+    for f in "$@"; do echo "archivo $f (de práctica)" | sudo tee "$d/$f" >/dev/null; sudo chmod 644 "$d/$f"; done
+}
+# apparmor_perfil PROG REGLA… → el texto de un perfil para /usr/local/bin/PROG (bash) con esas reglas
+apparmor_perfil() {
+    local p=$1 r; shift
+    printf 'abi <abi/4.0>,\ninclude <tunables/global>\n\nprofile %s /usr/local/bin/%s {\n' "$p" "$p"
+    printf '  include <abstractions/base>\n  include <abstractions/bash>\n  /usr/bin/bash ix,\n  /usr/local/bin/%s r,\n' "$p"
+    for r in "$@"; do printf '  %s,\n' "$r"; done
+    printf '}\n'
+}
 
 disco_vars

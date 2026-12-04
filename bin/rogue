@@ -90,6 +90,7 @@ atomo_faltan() {
     { [ "$(atomo_meta "$1" ATOMO_LXD 2>/dev/null)" = 1 ] || [ "$(atomo_meta "$1" ATOMO_NECESITA_LAB 2>/dev/null)" = 1 ]; } && out+="$(lab_falta) "
     [ "$(atomo_meta "$1" ATOMO_DOCKER 2>/dev/null)" = 1 ] && out+="$(docker_falta) "
     [ "$(atomo_meta "$1" ATOMO_DISCO 2>/dev/null)" = 1 ] && out+="$(disco_falta) "
+    { [ "$(atomo_meta "$1" ATOMO_DISCO 2>/dev/null)" = 1 ] || [ "$(atomo_meta "$1" ATOMO_SUDO 2>/dev/null)" = 1 ]; } && out+="$(sudo_falta) "
     out=${out% }
     printf '%s' "${out% }"
 }

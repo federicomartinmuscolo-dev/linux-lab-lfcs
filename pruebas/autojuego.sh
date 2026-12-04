@@ -13,6 +13,7 @@ export LAB_CONTENEDOR=${LAB_CONTENEDOR:-lab-qa}   # las pruebas nunca tocan tu c
 export LAB_DOCKER=${LAB_DOCKER:-lab-qa-docker}
 TMP=$(mktemp -d /tmp/rogue-qa.XXXXXX)
 export ROGUE_SALA=$TMP/sala ROGUE_DATA=$TMP/datos ROGUE_HOME=$TMP/home
+export AULA_SUDO_N=1   # lo que pide sudo se prueba solo con sudo sin contraseña (si no, se omite)
 # lo de cron toca tu crontab de verdad: se guarda ahora y se restaura al terminar
 CRON_BAK="$TMP.crontab"; command -v crontab >/dev/null && { crontab -l > "$CRON_BAK" 2>/dev/null || : > "$CRON_BAK"; }
 restaurar_cron() { [ -f "$CRON_BAK" ] || return 0; if [ -s "$CRON_BAK" ]; then crontab "$CRON_BAK"; else crontab -r 2>/dev/null; fi; rm -f "$CRON_BAK"; }

@@ -115,3 +115,17 @@ limites
 montar
 swap
 lvm
+
+# Acto VIII · el arranque y los servicios (con sudo en tu VM, y en el contenedor lab)
+targets
+modulos
+grub
+netplan
+nginx
+nfs
+
+# Acto IX · la seguridad (certificados sin root; AppArmor y cuotas con sudo en tu VM)
+certificados
+tls
+apparmor
+cuotas

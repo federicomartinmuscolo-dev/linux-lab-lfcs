@@ -16,7 +16,7 @@ Todo pasa en tu terminal, en una máquina virtual que podés romper sin miedo. T
 
 **¿Por qué dos?** Para un tema nuevo, lo que más rinde es ver ejemplos resueltos y practicar con ayuda a mano. Una vez que el tema se entiende, lo que lo fija es recordarlo **sin ayuda**, en variantes distintas y espaciado en el tiempo. El Aula hace lo primero y los Desafíos lo segundo. Y como cada desafío se desbloquea al aprobar su lección, nunca te toca algo que no estudiaste.
 
-**Un camino progresivo.** Las lecciones van en orden y ninguna usa un comando que no se haya enseñado antes. Si un texto nombra algo de más adelante, te dice dónde se ve ("lo vas a ver en la lección de permisos"). Un control automático (`pruebas/progresion.sh`) lo revisa en las 109 lecciones.
+**Un camino progresivo.** Las lecciones van en orden y ninguna usa un comando que no se haya enseñado antes. Si un texto nombra algo de más adelante, te dice dónde se ve ("lo vas a ver en la lección de permisos"). Un control automático (`pruebas/progresion.sh`) lo revisa en las 119 lecciones.
 
 El idioma es castellano rioplatense (con voseo). Los comandos, las páginas de `man` y el examen LFCS están en inglés: el lab te enseña a leerlos.
 
@@ -293,7 +293,7 @@ Los primeros días no hay desafíos: se desbloquean a medida que aprobás leccio
 
 ## 7. Contenido
 
-109 lecciones (526 pasos guiados) y 50 desafíos procedurales, en ocho actos. Cada desafío se desbloquea con la última lección de su serie.
+119 lecciones (576 pasos guiados) y 57 desafíos procedurales, en diez actos. Cada desafío se desbloquea con la última lección de su serie.
 
 | # | Tema | Lecciones, en orden | Desafío |
 | :-- | :-- | :-- | :-- |
@@ -356,6 +356,15 @@ Los primeros días no hay desafíos: se desbloquean a medida que aprobás leccio
 | 49 | Hora y límites: `timedatectl`, las fuentes de `chrony`, `ulimit`, `limits.d` y `LimitNOFILE` de un servicio | `hora` · `limites` | `hora-limites` |
 | **Acto VII** | **El almacenamiento** (con `sudo`, en el disco de práctica de tu VM) | | |
 | 50 | Un disco de verdad: particionar, formatear, montar y `fstab` (UUID, `nofail`), swap (partición y archivo) y LVM (`lvextend -r`) | `montar` · `swap` · `lvm` | `almacenamiento` |
+| **Acto VIII** | **El arranque y los servicios** (con `sudo` en tu VM, y en `lab`) | | |
+| 51 | El arranque: los *targets* de systemd, los módulos del kernel (`modprobe`, `modules-load.d`, `modprobe.d`) y GRUB (`grub.d`, `update-grub`) | `targets` · `modulos` · `grub` | `arranque` |
+| 52 | La red con `netplan`: dirección fija, DNS, rutas, `try` y `apply` | `netplan` | `netplan` |
+| 53 | nginx como proxy inverso: un sitio por nombre, las cabeceras `Host` y `X-Real-IP`, y `upstream` para repartir | `nginx` | `proxy` |
+| 54 | NFS: exportar (`exports.d`, `exportfs`), montar, `fstab` con `_netdev` y `root_squash` | `nfs` | `nfs` |
+| **Acto IX** | **La seguridad** (certificados sin root; AppArmor y cuotas con `sudo` en tu VM) | | |
+| 55 | Certificados con `openssl`: claves, CSR, autofirmados con SAN, una CA propia, vencimientos y parejas clave–certificado | `certificados` · `tls` | `certificados` |
+| 56 | AppArmor: escribir y cargar un perfil, `enforce` y `complain`, `aa-disable` y el registro del kernel | `apparmor` | `perfil` |
+| 57 | Cuotas de disco: `usrquota`, `quotacheck`, `quotaon`, `setquota` (blando, duro, gracia) y `repquota` | `cuotas` | `cuota` |
 
 Los actos II½, III y IV se practican **sin root**: lo que en un servidor pide `sudo` (crear cuentas, instalar paquetes, configurar la red, montar) se escribe en un script y el lab lo revisa **simulado**, con esos comandos reemplazados por grabadoras: nada se ejecuta de verdad. systemd se practica con tu instancia de usuario (`systemctl --user`), que tiene las mismas reglas que la del sistema.
 
@@ -363,16 +372,18 @@ El **Acto V** es con root de verdad, adentro de un contenedor LXD llamado `lab` 
 
 El **Acto VII** se hace en tu VM, con `sudo`, sobre el disco de práctica (sección 2.8): particionar, formatear, montar, `fstab`, swap y LVM de verdad. Cada lección y cada sala lo dejan vacío (o con el LVM de partida) antes de empezar.
 
+El **Acto VIII** mezcla los dos lugares. Lo que es del kernel de tu VM (los módulos, GRUB, NFS) va en tu VM, con `sudo`: un contenedor comparte el kernel y no puede tocarlo. Lo demás (los *targets*, `netplan`, nginx) va en `lab`. En el **Acto IX**, los certificados se hacen sin root, en el sandbox; AppArmor y las cuotas, en tu VM, con `sudo` (las cuotas, sobre el disco de práctica). En tu VM, todo lo que crean las lecciones y las salas se llama `practica…` (`/etc/modprobe.d/practica.conf`, `/etc/apparmor.d/practica-lector`, `/srv/practica-nfs`…), y cada lección o sala nueva del mismo tema lo limpia antes de empezar: nunca toca archivos con otro nombre.
+
 ## 8. Cobertura de la LFCS
 
 El examen LFCS es práctico: resolvés tareas en servidores reales, con la documentación del sistema como única ayuda. Sus dominios son *Operations & Deployment*, *Networking*, *Storage*, *Essential Commands* y *Users & Groups* (los porcentajes y el temario exacto están en la página oficial de la Linux Foundation, y cambian cada tanto).
 
-Hoy el lab cubre la base de todos los dominios: comandos esenciales, archivos y texto, scripts, permisos y ACL, cuentas y sudo, procesos, systemd, paquetes, la red (mirar y diagnosticar), discos sobre imágenes, contenedores, ssh (cliente y servidor), el firewall (`ufw` y `nftables`), los parámetros del kernel (`sysctl`), el NAT, la hora (`timedatectl`, `chrony`), los límites de recursos y el almacenamiento de verdad (`fstab`, swap y LVM). **Todavía faltan** lecciones para:
+Hoy el lab cubre la base de todos los dominios: comandos esenciales, archivos y texto, scripts, permisos y ACL, cuentas y sudo, procesos, systemd, paquetes, la red (mirar y diagnosticar), discos sobre imágenes, contenedores, ssh (cliente y servidor), el firewall (`ufw` y `nftables`), los parámetros del kernel (`sysctl`), el NAT, la hora (`timedatectl`, `chrony`), los límites de recursos, el almacenamiento de verdad (`fstab`, swap y LVM), el arranque (*targets*, módulos del kernel y GRUB), `netplan`, nginx como proxy inverso, NFS, certificados con `openssl`, AppArmor y cuotas. **Todavía faltan** lecciones para:
 
-- configurar la red con `netplan`;
-- servicios de red: NFS y un proxy inverso con nginx;
-- módulos del kernel, el arranque y los *targets* de systemd;
-- cuotas, AppArmor y certificados con `openssl`.
+- máquinas virtuales con libvirt (`virsh`);
+- interfaces *bridge* y *bonding*;
+- montajes automáticos con `autofs`, y el rendimiento de los discos (`iostat`);
+- usuarios de un directorio LDAP (`sssd`).
 
 Se van a sumar como actos nuevos, con el mismo formato.
 
@@ -385,6 +396,9 @@ Se van a sumar como actos nuevos, con el mismo formato.
 | `aula empezar` dice que falta un programa | instalá lo que te indica (por ejemplo `sudo apt install acl`) |
 | `rogue kata` dice que todavía no hay desafíos | todavía no aprobaste ninguna lección: empezá con `aula empezar` |
 | `aula empezar montar` dice que falta el disco de práctica | agregalo en VMware y elegilo con `aula disco` (sección 2.8) |
+| Una lección de los actos VII a IX dice que falta `sudo` | tu usuario tiene que estar en el grupo `sudo` (el que creaste al instalar ya lo está: `id` lo muestra) |
+| Un check con `sudo` se queda esperando | te está pidiendo tu contraseña de `sudo`: escribila (pasa cuando hace rato que no usaste `sudo` en esa terminal) |
+| Querés sacar lo que dejaron las lecciones en tu VM | todo se llama `practica…`: `ls /etc/modprobe.d /etc/default/grub.d /etc/exports.d /etc/apparmor.d \| grep practica`. La próxima lección o sala del tema lo limpia sola |
 | Después de tocar `/etc/fstab`, la VM no termina de arrancar | en el modo de emergencia: `mount -o remount,rw /`, arreglá `/etc/fstab` (hay una copia en `/etc/fstab.aula-respaldo`) y reiniciá. Si no te deja entrar, volvé a la foto `limpia` (2.7). Con `nofail` no pasa |
 | Rompiste el sandbox del Aula | `aula reset` |
 | La sala quedó rara o vacía | `cd ~/rogue/sala` otra vez (cada sala nueva vacía la carpeta) |
