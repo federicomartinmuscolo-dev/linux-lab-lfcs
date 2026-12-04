@@ -29,6 +29,8 @@ snap flatpak dnf rpm yum zypper vimtutor"
 AMBIGUAS=" su id ip info help time test file less more top free watch yes true false link split
 join paste look last pr fmt dir type w ex view set read host wait nice who sync
 case for while if do done then else fi local return exit "
+# una sola línea con espacios simples, así " $w " encuentra también la última palabra de cada renglón
+AMBIGUAS=" $(echo $AMBIGUAS) "
 
 mapfile -t TODOS < <( { bash -c 'compgen -c'; tr ' \n' '\n\n' <<< "$EXTRA"; } | grep -E '^[a-z][a-z0-9._+-]*$' | sort -u)
 declare -A ES_CMD

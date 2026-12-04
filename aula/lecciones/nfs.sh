@@ -32,7 +32,7 @@ En el servidor, qué se comparte y con quién va en /etc/exports, o en un archiv
 
    CLIENTE      una IP, una red (192.168.1.0/24), un nombre, o * (cualquiera)
    rw / ro      lectura y escritura, o solo lectura
-   sync         escribir de verdad antes de contestar (más seguro que async)
+   sync, async  escribir antes de contestar, o contestar antes (sync es lo seguro)
    no_subtree_check   evita un control lento e innecesario (el valor recomendado)
 
    sudo exportfs -ra         releer los exports y aplicarlos (sin reiniciar nada)

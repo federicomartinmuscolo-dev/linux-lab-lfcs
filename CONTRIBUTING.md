@@ -36,6 +36,8 @@ Todas usan directorios temporales y no tocan el progreso real.
 
 Las lecciones y los átomos de los actos V y VI (LXD y Docker) solo se prueban en una VM con LXD, y usan contenedores propios (`lab-qa`, `lab-qa-aula`, `lab-qa-docker…`), nunca el `lab` de quien estudia. Probalos sobre una copia del repo en un directorio temporal. Una sala LXD tarda 20–40 segundos (restaura el contenedor): corré `autojuego.sh <átomo> 10` en segundo plano.
 
+Cada sala LXD restaura y arranca un contenedor, y el núcleo no siempre devuelve toda la memoria de los contenedores que ya paró (crece `SUnreclaim` en `/proc/meminfo`). En una VM con 4–6 GB y sin swap, una tanda larga puede terminar en el *OOM killer* matando a LXD, que después no vuelve a arrancar. Reiniciá la VM antes de una tanda grande de pruebas LXD, y si `lxc list` se cuelga, reiniciala de nuevo.
+
 Cada cambio en una lección se da por bueno con `progresion.sh <lección>` y `aula.sh <lección>` en cero; en un átomo, con `autojuego.sh <átomo> 10`.
 
 ## Contrato de una lección (`aula/lecciones/<id>.sh`)
