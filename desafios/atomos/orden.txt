@@ -59,3 +59,14 @@ kernel-red
 hora-limites
 # Acto VII · el almacenamiento (con sudo, en el disco de práctica de tu VM)
 almacenamiento
+
+# Acto VIII · el arranque y los servicios (con sudo en tu VM, y en el contenedor lab)
+arranque
+netplan
+proxy
+nfs
+
+# Acto IX · la seguridad (certificados sin root; AppArmor y cuotas con sudo en tu VM)
+certificados
+perfil
+cuota

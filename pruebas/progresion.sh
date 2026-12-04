@@ -27,7 +27,7 @@ snap flatpak dnf rpm yum zypper vimtutor"
 # palabras que son comandos pero también castellano o texto de salida: se cuentan solo en contexto
 # de comando (seguidas de una opción con guion, o al principio de un renglón de código)
 AMBIGUAS=" su id ip info help time test file less more top free watch yes true false link split
-join paste look last pr fmt dir type w ex view set read host wait nice who
+join paste look last pr fmt dir type w ex view set read host wait nice who sync
 case for while if do done then else fi local return exit "
 
 mapfile -t TODOS < <( { bash -c 'compgen -c'; tr ' \n' '\n\n' <<< "$EXTRA"; } | grep -E '^[a-z][a-z0-9._+-]*$' | sort -u)

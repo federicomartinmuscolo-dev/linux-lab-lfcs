@@ -63,6 +63,7 @@ leccion_faltan() {
     for c in $(leccion_meta "$1" LECCION_REQUIERE); do command -v "$c" >/dev/null 2>&1 || out+="$c "; done
     { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ] || [ "$(leccion_meta "$1" LECCION_NECESITA_LAB)" = 1 ]; } && out+="$(lab_falta) "
     [ "$(leccion_meta "$1" LECCION_DISCO)" = 1 ] && out+="$(disco_falta) "
+    { [ "$(leccion_meta "$1" LECCION_DISCO)" = 1 ] || [ "$(leccion_meta "$1" LECCION_SUDO)" = 1 ]; } && out+="$(sudo_falta) "
     out=${out% }; printf '%s' "${out% }"
 }
 es_lxd() { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ]; }
@@ -70,6 +71,7 @@ es_lxd() { [ "$(leccion_meta "$1" LECCION_LXD)" = 1 ]; }
 lugar_trabajo() {
     if es_lxd "$1"; then printf 'lxc exec %s -- bash   (adentro del contenedor, como root)' "$LAB"
     elif [ "$(leccion_meta "$1" LECCION_DISCO)" = 1 ]; then printf 'cd %s   (y sudo, sobre tu disco de práctica: %s)' "${SANDBOX/#$HOME/\~}" "${DISCO:-aula disco}"
+    elif [ "$(leccion_meta "$1" LECCION_SUDO)" = 1 ]; then printf 'cd %s   (y sudo: en tu VM, sobre los archivos practica*)' "${SANDBOX/#$HOME/\~}"
     else printf 'cd %s' "${SANDBOX/#$HOME/\~}"; fi
 }
 # mostrar_sol SOL → la solución como la tipearía el operador: $LAB pasa a ser el nombre real, y

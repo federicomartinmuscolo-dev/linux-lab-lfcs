@@ -444,3 +444,53 @@ sfdisk	--no-tell-kernel	-	no pedirle al kernel que relea la tabla (con --no-rere
 partprobe	-s	-	mostrar las particiones que ve
 findmnt	--verify	-	revisar fstab
 mount	-a	-	montar todo lo de fstab
+systemctl	get-default	-	con qué target arranca
+systemctl	set-default	-	cambiar el target del arranque
+systemctl	isolate	-	pasar a un target ahora
+systemctl	list-dependencies	-	lo que arrastra una unidad
+modinfo	-F	-	un solo campo de la ficha (parm, depends)
+modprobe	-r	-	descargar un módulo
+modprobe	-n	-	en seco: qué haría
+modprobe	-v	-	contar lo que hace
+modprobe	--showconfig	-	lo que leyó de modprobe.d
+netplan	generate	-	validar y traducir, sin aplicar
+netplan	apply	-	aplicar la configuración
+netplan	try	-	aplicar y volver atrás si no confirmás
+netplan	get	-	la configuración de todos los archivos juntos
+netplan	--timeout	-	cuántos segundos espera try
+resolvectl	dns	-	los DNS de una interfaz
+resolvectl	domain	-	los dominios de búsqueda
+nginx	-t	-	revisar la configuración
+nginx	-T	-	revisar y mostrar toda la configuración
+curl	-H	-	agregar una cabecera (Host: …)
+openssl	genpkey	-	crear una clave privada
+openssl	req	-	un pedido (CSR), o -x509 un autofirmado
+openssl	x509	-	mirar o firmar certificados
+openssl	verify	-	comprobar la cadena
+openssl	-addext	-	agregar extensiones (subjectAltName)
+openssl	-nodes	-	la clave sin contraseña
+openssl	-copy_extensions	-	conservar las extensiones del pedido al firmar
+openssl	-checkend	-	vence en N segundos o no
+openssl	-noout	-	no repetir el certificado en la salida
+openssl	-CAfile	-	la CA en la que confiar
+exportfs	-r	-	reexportar todo lo de exports (con -a: -ra)
+exportfs	-v	-	ver lo exportado, con sus opciones
+showmount	-e	-	lo que exporta un servidor NFS
+mount	-t	-	el tipo de sistema de archivos (nfs, ext4…)
+aa-status	--enforced	-	solo cuántos perfiles hay en enforce
+aa-status	--complaining	-	solo cuántos hay en complain
+apparmor_parser	-r	-	cargar un perfil, o reemplazarlo
+apparmor_parser	-R	-	sacar un perfil del kernel
+apparmor_parser	-C	-	cargarlo en modo complain
+journalctl	-k	-	solo el registro del kernel
+quotacheck	-c	-	crear las tablas de cuotas
+quotacheck	-u	-	las de usuarios
+quotacheck	-g	-	las de grupos
+quotacheck	-m	-	sin pasar el disco a solo lectura
+quotaon	-p	-	¿están prendidas?
+setquota	-u	-	límites de un usuario
+setquota	-g	-	límites de un grupo
+setquota	-t	-	los días de gracia (en segundos)
+repquota	-u	-	solo las de usuarios
+repquota	-g	-	solo las de grupos
+edquota	-p	-	copiar los límites de otro usuario
