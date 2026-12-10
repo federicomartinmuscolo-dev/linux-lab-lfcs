@@ -8,15 +8,16 @@ LECCION_MINUTOS=25
 LECCION_COMANDOS="uniq"
 LECCION_APRENDES="uniq solo compara con la línea anterior; por eso va después de sort; uniq -c cuenta, -d repetidas, -u únicas; el ranking: sort | uniq -c | sort -rn | head"
 
+# quien MÁS vende (dani) va último en el abecedario: así un ranking sin el segundo sort no aprueba de casualidad
 VENTAS='fecha,vendedor,producto,cantidad,monto
-2026-11-01,ana,teclado,1,15000
+2026-11-01,dani,teclado,1,15000
 2026-11-01,beto,mouse,2,8000
-2026-11-02,ana,monitor,1,250000
+2026-11-02,dani,monitor,1,250000
 2026-11-02,carla,teclado,1,15000
-2026-11-03,ana,mouse,1,4000
+2026-11-03,dani,mouse,1,4000
 2026-11-03,beto,monitor,1,240000
-2026-11-04,dani,cable,3,3000
-2026-11-04,ana,cable,1,1000
+2026-11-04,ana,cable,3,3000
+2026-11-04,dani,cable,1,1000
 2026-11-05,beto,teclado,1,16000
 2026-11-05,carla,mouse,1,4500'
 
@@ -40,16 +41,16 @@ archivos; cut -d, -f2 se queda con la columna 2, cortando en las comas)
 
 Leelo como una cadena de montaje, mirando qué pasa en cada estación:
 
-   cut -d, -f2        vendedor ana beto ana carla ana beto dani ana beto carla
-   tail -n +2         ana beto ana carla ana beto dani ana beto carla
+   cut -d, -f2        vendedor dani beto dani carla dani beto ana dani beto carla
+   tail -n +2         dani beto dani carla dani beto ana dani beto carla
                       (sin la cabecera)
-   sort               ana ana ana ana beto beto beto carla carla dani
+   sort               ana beto beto beto carla carla dani dani dani dani
                       (las iguales, juntas: ahora uniq puede trabajar)
-   uniq -c            4 ana · 3 beto · 2 carla · 1 dani
-                      (cada nombre con su cantidad adelante)
+   uniq -c            1 ana · 3 beto · 2 carla · 4 dani
+                      (cada cantidad con su nombre, pero en orden ALFABÉTICO)
    sort -rn           igual, ordenado por esa cantidad, de mayor a menor
                       (-n lee el número del principio: el que puso uniq -c)
-   head -n 3          4 ana · 3 beto · 2 carla
+   head -n 3          4 dani · 3 beto · 2 carla
 
    Cambiá la columna y la pregunta cambia: -f3 son los productos más vendidos, la
    columna 1 de un log de acceso son las IPs que más pidieron. La receta es la misma.
@@ -96,7 +97,8 @@ teoria_3() {
   ✘ uniq -c sin sort
     No cuenta cuántas veces aparece cada una: cuenta RACHAS de iguales seguidas (demo 3).
   ✘ el ranking sin el segundo sort
-    uniq -c deja los conteos en el orden de los nombres.  → … | uniq -c | sort -rn
+    uniq -c deja los conteos en el orden de los nombres: head te da los primeros del
+    abecedario, no los que más aparecen, y sin error.    → … | uniq -c | sort -rn
 
 Machete:
 
@@ -204,7 +206,7 @@ verificar_3() {
 }
 
 PASO_TXT[4]="Guardá en top.txt los 3 vendedores con MÁS ventas (cantidad de líneas), de mayor a
-menor, cada línea con la cantidad y el nombre (por ejemplo: 4 ana)."
+menor, cada línea con la cantidad y el nombre (por ejemplo: 12 pedro)."
 PASO_AYUDA[4]="Es el ranking de la teoría con la columna del vendedor (2): cut, saltear
 cabecera, sort, uniq -c, sort -rn y head -n 3."
 PASO_AYUDA2[4]="Armalo de a una estación, mirando la salida cada vez (demo 4): la columna 2, sin
@@ -212,14 +214,16 @@ cabecera, ordenada (para que uniq pueda contar), contada con uniq -c (queda 'N
 nombre'), ordenada otra vez pero por ese número y de mayor a menor (-rn), y las 3
 primeras."
 PASO_SOL[4]='cut -d, -f2 ventas.csv | tail -n +2 | sort | uniq -c | sort -rn | head -n 3 > top.txt'
-PASO_OK[4]="4 ana, 3 beto y 2 carla: seis comandos chicos, una respuesta.
+PASO_OK[4]="4 dani, 3 beto y 2 carla: seis comandos chicos, una respuesta.
 Hay DOS sort con trabajos distintos: el primero junta los nombres iguales para que
 uniq -c los pueda contar; el segundo ordena por la cantidad que puso uniq -c.
+Sin el segundo, head se quedaba con los tres primeros del abecedario (1 ana, 3 beto y
+2 carla), y dani, que es quien más vendió, no aparecía.
 Este patrón sirve para IPs de un log, usuarios, errores, lo que sea: cambia la columna
 y la receta es la misma."
 verificar_4() {
     [ -f top.txt ] || { fail "existe top.txt" "un archivo" "no existe"; return; }
-    check_eq "top.txt tiene el top 3 con cantidad y nombre" "4 ana|3 beto|2 carla" "$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]][[:space:]]*/ /g' top.txt | paste -sd'|')"
+    check_eq "top.txt tiene el top 3 con cantidad y nombre" "4 dani|3 beto|2 carla" "$(sed -e 's/^[[:space:]]*//' -e 's/[[:space:]][[:space:]]*/ /g' top.txt | paste -sd'|')"
 }
 
 cierre() {
